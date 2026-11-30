@@ -61,6 +61,16 @@ Every project operation needs `--project` and should use the original absolute
 directory's `deep-think-transcripts`; omission is unsuitable for a moved
 workspace. The Python recorder uses only the standard library.
 
+Request preparation is built outside the visible request collection and
+published by a same-filesystem directory rename only after all artifacts
+are written. Receipts and other write-once files are flushed to temporary
+files and installed atomically without replacing an existing artifact.
+This needs same-directory hard-link support; unsupported filesystems report
+an error instead of falling back to unsafe final-file writes. Interrupted
+unpublished staging files are not completed requests or evidence of inference.
+These guarantees cover process/write interruption, not all power-loss or
+network-filesystem durability behavior.
+
 A prepared packet without an attached ID is `prepared_or_launch_unknown`:
 the host may have launched before the coordinator lost control. New
 continuation is blocked until reconciliation. An explicitly independent

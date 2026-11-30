@@ -145,7 +145,9 @@ lock. Review research content before committing it.
 
 Legacy `state.json`, API contexts, transcripts, locks, guards, and journals
 are not rewritten or imported implicitly. A first native packet alongside
-legacy state requires `--migration-note` and explicit complete sources.
+legacy state, a lock, or the legacy `requests` directory requires
+`--migration-note` and explicit complete sources. A first interrupted API
+turn may exist only in that request journal, with no committed state or lock.
 Verify prior record integrity and reconcile existing jobs first. An expressly
 authorized independent backend change may preserve an old job as unknown;
 record why this is not a duplicate and never invent its verdict.

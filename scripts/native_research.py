@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -76,14 +77,24 @@ def _text(value, label):
     return value
 
 
+def _parse_json(data, label):
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise NativeResearchError(
+            f"Cannot read JSON record {label}: {error}"
+        ) from error
+    if not isinstance(value, dict):
+        raise NativeResearchError(f"Expected a JSON object in {label}.")
+    return value
+
+
 def _read_json(path):
     try:
-        value = json.loads(_absolute_path(path).read_bytes().decode("utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        data = _absolute_path(path).read_bytes()
+    except OSError as error:
         raise NativeResearchError(f"Cannot read JSON record {path}: {error}") from error
-    if not isinstance(value, dict):
-        raise NativeResearchError(f"Expected a JSON object in {path}.")
-    return value
+    return _parse_json(data, path)
 
 
 def _seal(value):
@@ -105,10 +116,23 @@ def _write_once(path, data):
                 f"Preserve the existing, different artifact: {path}"
             )
         return
-    with path.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4()}.tmp")
+    stream = temporary.open("xb")
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            # A same-directory hard link installs complete bytes without replacing a winner.
+            os.link(temporary, path)
+        except FileExistsError:
+            if path.read_bytes() != data:
+                raise NativeResearchError(
+                    f"Preserve the existing, different artifact: {path}"
+                ) from None
+    finally:
+        temporary.unlink()
 
 
 def _write_record(path, value):
@@ -323,6 +347,33 @@ def _requests(native, project):
     return records
 
 
+def _legacy_records(project_dir):
+    return {
+        "legacy_state_present": (project_dir / "state.json").exists(),
+        "legacy_lock_present": (project_dir / ".deep-think.lock").exists(),
+        "legacy_requests_present": (project_dir / "requests").exists(),
+    }
+
+
+def _validate_history(history):
+    available = {row["request"]["request_id"]: row for row in history}
+    for row in history:
+        for dependency in row["request"]["history"]:
+            previous = available.get(dependency["request_id"])
+            if (
+                previous is None
+                or previous["request"]["sequence"] >= row["request"]["sequence"]
+                or previous["request"]["input_sha256"] != dependency["input_sha256"]
+                or previous["completion"]["answer_sha256"]
+                != dependency["answer_sha256"]
+            ):
+                raise NativeResearchError(
+                    f"Incomplete or mismatched visible history for {row['request']['request_id']}: "
+                    f"{dependency['request_id']}. Transfer the complete required history, or "
+                    "prepare an explicit source-complete checkpoint; do not silently omit it."
+                )
+
+
 def _fence(text):
     length = max((len(match.group()) for match in re.finditer(r"`+", text)), default=0)
     fence = "`" * max(3, length + 1)
@@ -386,9 +437,7 @@ def prepare(
     native = project_dir / "native"
     with _lock(native):
         records = _requests(native, project)
-        legacy = (project_dir / "state.json").exists() or (
-            project_dir / ".deep-think.lock"
-        ).exists()
+        legacy = any(_legacy_records(project_dir).values())
         if legacy and not records and (not migration_note or not snapshots):
             raise NativeResearchError(
                 "Existing legacy records require --migration-note and complete --source inputs. "
@@ -415,6 +464,7 @@ def prepare(
             if context_mode == "continue"
             else []
         )
+        _validate_history(history)
         identifier = str(uuid.uuid4())
         input_text = f"# Active task\n\n{prompt}\n"
         for source, _, text in snapshots:
@@ -467,13 +517,20 @@ def prepare(
             "max_packet_bytes": max_packet_bytes,
         }
         folder = native / "requests" / identifier
-        folder.mkdir(parents=True)
-        (folder / "sources").mkdir()
-        for source, data, _ in snapshots:
-            _write_once(folder / "sources" / source["snapshot"], data)
-        _write_once(folder / "input.md", input_text.encode("utf-8"))
-        _write_once(folder / "packet.md", packet_bytes)
-        _write_record(folder / "request.json", request)
+        folder.parent.mkdir(exist_ok=True)
+        staging_root = native / "staging"
+        staging_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=f"{identifier}-", dir=staging_root
+        ) as temporary:
+            staging = Path(temporary)
+            (staging / "sources").mkdir()
+            for source, data, _ in snapshots:
+                _write_once(staging / "sources" / source["snapshot"], data)
+            _write_once(staging / "input.md", input_text.encode("utf-8"))
+            _write_once(staging / "packet.md", packet_bytes)
+            _write_record(staging / "request.json", request)
+            staging.rename(folder)
     return {
         "status": "prepared",
         "inference_started_by_recorder": False,
@@ -515,7 +572,7 @@ def complete(*, root, project, request_id, answer_file, handoff_file):
     answer = _absolute_path(answer_file).read_bytes()
     _text(answer.decode("utf-8"), "Visible answer")
     handoff_bytes = _absolute_path(handoff_file).read_bytes()
-    handoff = _read_json(handoff_file)
+    handoff = _parse_json(handoff_bytes, handoff_file)
     with _lock(folder.parent.parent):
         row = _load_request(folder, project)
         if row["failure"] or not row["launch"]:
@@ -642,8 +699,7 @@ def status(*, root, project):
     rows = _requests(project_dir / "native", project)
     return {
         "project": project,
-        "legacy_state_present": (project_dir / "state.json").exists(),
-        "legacy_lock_present": (project_dir / ".deep-think.lock").exists(),
+        **_legacy_records(project_dir),
         "native_writer_lock_present": (
             project_dir / "native" / ".deep-think.lock"
         ).exists(),

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).parents[1] / "scripts"
 SPEC = importlib.util.spec_from_file_location(
@@ -269,6 +270,168 @@ class NativeRecordsTests(unittest.TestCase):
         self.assertEqual(
             (old / ".deep-think.lock").read_bytes(), b"unreconciled old lock"
         )
+
+    def test_journal_only_legacy_attempt_requires_explicit_migration(self):
+        requests = self.root / self.project / "requests"
+        requests.mkdir(parents=True)
+        journal = requests / "journal.jsonl"
+        original = b'{"event":"submission_unknown","response_id":null}\n'
+        journal.write_bytes(original)
+        state = native.status(root=self.root, project=self.project)
+        self.assertTrue(state["legacy_requests_present"])
+        self.assertFalse(state["legacy_state_present"])
+        self.assertFalse(state["legacy_lock_present"])
+        with self.assertRaisesRegex(native.NativeResearchError, "migration-note"):
+            self.prepare(sources=[])
+        request = self.prepare(
+            migration_note="Authorized independent native action; original unknown job remains preserved."
+        )
+        self.assertTrue(Path(request["packet"]).exists())
+        self.assertEqual(journal.read_bytes(), original)
+
+    def test_failed_preparation_is_never_published_as_a_request(self):
+        with (
+            mock.patch.object(
+                native, "_write_record", side_effect=OSError("Manifest write failed")
+            ),
+            self.assertRaisesRegex(OSError, "Manifest write failed"),
+        ):
+            self.prepare()
+        self.assertEqual(
+            native.status(root=self.root, project=self.project)["requests"], []
+        )
+        self.assertTrue(Path(self.prepare()["packet"]).exists())
+
+    def test_partial_completion_write_can_be_retried_without_a_torn_receipt(self):
+        request = self.prepare()
+        real_open = Path.open
+
+        class InterruptedWrite:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return self.stream.__exit__(*args)
+
+            def write(self, data):
+                self.stream.write(data[:12])
+                self.stream.flush()
+                raise OSError("Interrupted receipt write")
+
+        def partial_open(path, mode="r", *args, **kwargs):
+            stream = real_open(path, mode, *args, **kwargs)
+            if mode == "xb" and (
+                path.name == "completion.json"
+                or path.name.startswith(".completion.json.")
+            ):
+                return InterruptedWrite(stream)
+            return stream
+
+        with (
+            mock.patch.object(Path, "open", partial_open),
+            self.assertRaisesRegex(OSError, "Interrupted receipt write"),
+        ):
+            self.deliver(request)
+        self.assertFalse((self.paths(request) / "completion.json").exists())
+        self.assertEqual(
+            native.status(root=self.root, project=self.project)["requests"][0][
+                "status"
+            ],
+            "launched",
+        )
+        self.assertEqual(self.deliver(request)["status"], "delivered")
+
+    def test_atomic_install_does_not_replace_a_concurrently_created_artifact(self):
+        path = self.root / "receipt.json"
+        real_link = os.link
+
+        def competing_link(source, destination):
+            destination.write_bytes(b"other writer")
+            return real_link(source, destination)
+
+        with (
+            mock.patch.object(native.os, "link", side_effect=competing_link),
+            self.assertRaisesRegex(native.NativeResearchError, "different artifact"),
+        ):
+            native._write_once(path, b"this writer")
+        self.assertEqual(path.read_bytes(), b"other writer")
+        self.assertEqual(list(self.root.glob(".receipt.json.*.tmp")), [])
+
+    def test_request_only_transfer_requires_history_or_an_explicit_checkpoint(self):
+        first = self.prepare(prompt="A-REQUIRED-ORIGINAL-BODY")
+        self.deliver(first)
+        second = self.prepare(prompt="B-CURRENT-QUESTION")
+        self.deliver(second)
+        transferred_root = self.root / "transferred"
+        destination = native._request_dir(
+            transferred_root, self.project, second["request_id"]
+        )
+        shutil.copytree(self.paths(second), destination)
+        with self.assertRaisesRegex(native.NativeResearchError, "visible history"):
+            self.prepare(root=transferred_root, prompt="C-FOLLOW-UP")
+        restored = native._request_dir(
+            transferred_root, self.project, first["request_id"]
+        )
+        shutil.copytree(self.paths(first), restored)
+        continuation = self.prepare(root=transferred_root, prompt="C-FOLLOW-UP")
+        self.assertIn(
+            "A-REQUIRED-ORIGINAL-BODY", Path(continuation["packet"]).read_text("utf-8")
+        )
+
+        checkpoint_root = self.root / "checkpoint-transfer"
+        shutil.copytree(
+            self.paths(second),
+            native._request_dir(checkpoint_root, self.project, second["request_id"]),
+        )
+        checkpoint = self.prepare(
+            root=checkpoint_root,
+            context_mode="checkpoint",
+            context_note="Explicit checked synopsis and full necessary source closure supplied.",
+        )
+        self.assertNotIn(
+            "B-CURRENT-QUESTION", Path(checkpoint["packet"]).read_text("utf-8")
+        )
+
+    def test_completion_validates_the_same_handoff_snapshot_it_archives(self):
+        request = self.prepare()
+        native.attach(
+            root=self.root,
+            project=self.project,
+            request_id=request["request_id"],
+            agent_id="native-agent-1",
+        )
+        handoff = self.handoff(request)
+        invalid = json.loads(handoff.read_bytes())
+        invalid.update(delivery_status="running", read_complete=False)
+        invalid_bytes = json.dumps(invalid).encode("utf-8")
+        answer = self.root / "answer.md"
+        answer.write_text("Complete visible answer.", encoding="utf-8")
+        real_read = Path.read_bytes
+        reads = []
+
+        def changed_between_reads(path):
+            if path.name == handoff.name:
+                reads.append(path)
+                if len(reads) == 1:
+                    return invalid_bytes
+            return real_read(path)
+
+        with (
+            mock.patch.object(Path, "read_bytes", changed_between_reads),
+            self.assertRaisesRegex(native.NativeResearchError, "Incomplete"),
+        ):
+            native.complete(
+                root=self.root,
+                project=self.project,
+                request_id=request["request_id"],
+                answer_file=answer,
+                handoff_file=handoff,
+            )
+        self.assertEqual(len(reads), 1)
+        self.assertFalse((self.paths(request) / "completion.json").exists())
 
     def test_unknown_context_incomplete_delivery_and_wrong_identity_are_rejected(self):
         first = self.prepare()

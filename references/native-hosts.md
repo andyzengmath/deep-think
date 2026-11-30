@@ -23,8 +23,13 @@ evade an availability or quota limit.
 For a cross-host handoff, create the catalog from the **execution** host,
 preserve the stable project/absolute record root, and give the executor the
 complete packet and source closure. Do not launch in both hosts. If records
-are moved, transfer the complete checksummed request directory; do not edit
-the manifest to repair a path or pretend an ID belongs to another host.
+are moved, transfer the complete checksummed request directory and its bound
+history dependencies, not just the latest request. A packet suffices to
+execute that frozen request, but continuation also requires the earlier
+inputs/answers named in its manifest. Missing or changed dependencies block
+continuation until the full history is transferred or an explicit
+source-complete checkpoint is prepared. Do not edit the manifest to repair
+a path or pretend an ID belongs to another host.
 
 ## Installation and discovery
 
