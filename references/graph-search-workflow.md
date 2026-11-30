@@ -1,5 +1,12 @@
 # Persistent graph-guided mathematical research
 
+For current sustained research, install and follow the separate
+[proof-search skill](https://github.com/andyzengmath/proof-search).
+It is the authoritative coordinator workflow, including the required
+commit -> push -> verify remote -> continue checkpoint after each completed
+research update or proof-verification stage. The bundled graph/schema below
+remain for legacy compatibility, not a second independently maintained graph.
+
 Use this workflow for sustained proof, disproof, construction, or theory
 investigations. It complements `research-protocol.md`; it does not replace
 analytic proofs with bookkeeping or implement an automatic scheduler.

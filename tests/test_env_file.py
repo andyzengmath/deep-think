@@ -90,7 +90,7 @@ class EnvFileTests(unittest.TestCase):
         self.runner.load_env_file(environ=disabled)
         self.assertNotIn("DEEP_THINK_AUTH", disabled)
 
-    def test_cli_loads_the_env_file_before_parsing_arguments(self):
+    def test_explicit_legacy_cli_loads_the_env_file_before_parsing_arguments(self):
         root = self.directory / "transcripts"
         self.runner.run_turn(
             FakeClient([FakeResponse("resp-1", "Answer.")]),
@@ -108,7 +108,7 @@ class EnvFileTests(unittest.TestCase):
             ),
             mock.patch("sys.stdout", stdout),
         ):
-            code = self.runner.cli(["status", "--project", "demo"])
+            code = self.runner.cli(["azure", "status", "--project", "demo"])
         self.assertEqual(code, 0)
         self.assertEqual(
             json.loads(stdout.getvalue())["project_dir"], str(root / "demo")
@@ -117,7 +117,7 @@ class EnvFileTests(unittest.TestCase):
     def test_script_reports_env_file_errors(self):
         env_file = self.write("NOT_A_SETTING=1\n")
         completed = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT), "status", "--project", "demo"],
+            [sys.executable, "-B", str(SCRIPT), "azure", "status", "--project", "demo"],
             capture_output=True,
             check=False,
             env={**os.environ, "DEEP_THINK_ENV_FILE": str(env_file)},
@@ -126,6 +126,30 @@ class EnvFileTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 2, completed.stderr)
         self.assertIn("NOT_A_SETTING", completed.stderr)
+
+    def test_native_entrypoint_does_not_load_legacy_credentials(self):
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(SCRIPT),
+                "status",
+                "--project",
+                "native-only",
+                "--root",
+                str(self.directory / "native-transcripts"),
+            ],
+            capture_output=True,
+            check=False,
+            env={
+                **os.environ,
+                "DEEP_THINK_ENV_FILE": str(self.directory / "missing-private.env"),
+            },
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(json.loads(completed.stdout)["requests"], [])
 
 
 if __name__ == "__main__":

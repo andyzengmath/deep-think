@@ -1,5 +1,9 @@
 # Azure OpenAI contract
 
+This reference describes only the explicit legacy API backend. Historical
+`deep_think.py` commands require `azure` before the subcommand. Native research
+does not load this configuration or fall back to either API provider.
+
 Use this reference when maintaining or debugging the runner.
 
 ## Runtime configuration and fixed request settings

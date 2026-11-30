@@ -1,19 +1,8 @@
 # Mathematical research protocol
 
-## Resume from the proof graph
-
-For sustained investigations, follow `graph-search-workflow.md` before
-choosing another research action. Maintain one versioned
-`research-graph.json` per stable project, using `research-graph.schema.json`.
-The JSON records scopes, AND/OR obligations, evidence references, action
-contracts, unresolved bridges, and the current frontier; Markdown remains
-the home of checkable proofs and derivations.
-
-Read the graph at session start. Update it after each bounded episode and
-before stopping or handing off, including inconclusive outcomes and
-uncertain in-flight jobs. Never infer root resolution from completed tasks,
-finite-order compatibility, or a successful API response. The graph is
-agent-maintained; it is not the runner's protected `state.json`.
+For sustained work, first read the `proof-search` skill and the existing
+project graph. Select one bounded, root-relevant action rather than treating
+the previous answer's suggested continuation as an instruction.
 
 ## Frame the first turn
 
@@ -56,6 +45,10 @@ Use separate turns when the investigation is difficult:
    and the next decisive subproblem.
 
 Prefer a focused follow-up over asking one turn to explore every possible route.
+Use a fresh native worker and a complete frozen source packet for independent
+audit; another turn in the construction worker is self-review. Record requested
+and observed model/effort separately. Do not treat compute settings or a
+completed native run as evidence for the mathematical claim.
 
 ## Audit completion claims
 
@@ -71,4 +64,8 @@ Before accepting a claimed theorem or open-problem solution, require:
    consequential.
 
 Record a partial theorem or obstruction honestly when a complete solution is
-not established.
+not established. State the first missing root-level implication, not a
+percentage-complete estimate derived from transcript length or task counts.
+Bind all existential choices and parameter intervals to the same witness.
+A changed background or a negative tested direction is not by itself the
+missing favorable inequality, a class-wide obstruction, or a global result.

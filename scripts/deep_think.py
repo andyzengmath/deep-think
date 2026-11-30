@@ -3024,12 +3024,12 @@ def _lock_message(project, status, *, live):
         return (
             f"Project {project!r} is already locked by a running writer ({details}). "
             "Do not delete the lock; inspect it with "
-            f"`deep_think.py status --project {project}`."
+            f"`deep_think.py azure status --project {project}`."
         )
     return (
         f"Project {project!r} is already locked by a writer that cannot be "
         f"verified ({details}). After confirming that process has exited, run "
-        f"`deep_think.py reconcile --project {project} --release-lock`."
+        f"`deep_think.py azure reconcile --project {project} --release-lock`."
     )
 
 
@@ -4241,7 +4241,7 @@ def _next_steps(project, lock, outstanding, unresolved, recoverable):
     # Recovery must use the provider that accepted the jobs; Azure is the default.
     providers = {item["provider"] for item in (*outstanding, *recoverable)}
     flag = " --auth openai-key" if providers == {"openai"} else ""
-    command = "deep_think.py"
+    command = "deep_think.py azure"
     steps = []
     if {"azure", "openai"} <= providers:
         steps.append(
@@ -5396,7 +5396,7 @@ def load_env_file(path=None, *, environ=None):
     return path
 
 
-def cli(argv=None):
+def legacy_cli(argv=None):
     """Script entry point: load the local env file, then run the command."""
     try:
         load_env_file()
@@ -5404,6 +5404,15 @@ def cli(argv=None):
         sys.stderr.write(f"deep-think: {_redact_secrets(error)}\n")
         return 2
     return main(argv)
+
+
+def cli(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "azure":
+        return legacy_cli(args[1:])
+    from native_research import main as native_main
+
+    return native_main(args)
 
 
 def main(
@@ -5537,7 +5546,7 @@ def main(
         if args.command in {"ask", "resume"}:
             stderr.write(
                 "deep-think: inspect recovery state with "
-                f"`deep_think.py status --project {args.project}`.\n"
+                f"`deep_think.py azure status --project {args.project}`.\n"
             )
         return 2
 
