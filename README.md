@@ -27,6 +27,55 @@ A project or user may explicitly choose M365 as its default research policy.
 Installing this portable skill does not make that choice, authorize spending,
 change accounts, or permit silently switching backends when access fails.
 
+## Thinking architectures
+
+These pictures show explicit research orchestration, not model-internal
+reasoning. Every return arrow is a coordinator decision within an authorized
+budget, not an automatic model loop. Blue denotes Astra/model execution,
+purple Fable, gray coordination/records, and amber admission/recovery guards.
+
+### Native
+
+The host runs one capability-checked worker; Python preserves its packet,
+actual agent ID, answer, and handoff. Independent audit means a fresh worker.
+
+![Native architecture: frozen sources, host-native Astra execution, bound agent identity, delivery checks and coordinator proof review.](figures/native-architecture.png)
+
+[Editable source](figures/native-architecture.mmd) |
+[Mermaid preview](figures/native-architecture.md)
+
+### M365 ensemble-ultra
+
+Fable explores and challenges; Astra constructs, audits, repairs, and
+synthesizes. Fable Chat effort remains unknown. Complementary roles are
+not a vote, and each call needs its own authorization.
+
+![Ensemble-ultra architecture: Fable landscape and counterexample roles, Astra/max construction and review, immutable requests, scoped assessment and guarded repair.](figures/ensemble-ultra-architecture.png)
+
+[Editable source](figures/ensemble-ultra-architecture.mmd) |
+[Mermaid preview](figures/ensemble-ultra-architecture.md)
+
+### M365 max-strict
+
+Every role uses advertised Astra/max. Review independence comes from fresh,
+version-bound packets, not a different model label or a continuing session.
+
+![Max-strict architecture: all roles use strictly selected Astra/max, with fresh review context, original-message collection and separate proof acceptance.](figures/max-strict-architecture.png)
+
+[Editable source](figures/max-strict-architecture.mmd) |
+[Mermaid preview](figures/max-strict-architecture.md)
+
+### Legacy Azure/OpenAI API
+
+Historical API mode keeps conversation context and a request journal.
+Recovery follows the original response ID and resource; an ambiguous
+submission is never permission to submit a replacement.
+
+![Legacy API architecture: persistent API context, journaled submission, original-response polling, interruption recovery and coordinator audit.](figures/legacy-api-architecture.png)
+
+[Editable source](figures/legacy-api-architecture.mmd) |
+[Mermaid preview](figures/legacy-api-architecture.md)
+
 ## Install and prerequisites
 
 Install the complete skill folder, not only `SKILL.md`. For a new user-level
@@ -293,6 +342,14 @@ clients; they do not call paid models:
 
 ```powershell
 python -B -m unittest discover -s tests -p "*research.py"
+```
+
+The architecture pictures have editable `.mmd` sources and matching Mermaid
+previews in `figures`. With Mermaid CLI installed, re-render a picture with:
+
+```powershell
+mmdc -i "figures\ensemble-ultra-architecture.mmd" `
+  -o "figures\ensemble-ultra-architecture.png" -b white -s 2 -w 1200
 ```
 
 For the full suite, install `scripts\requirements.txt` if its dependencies
