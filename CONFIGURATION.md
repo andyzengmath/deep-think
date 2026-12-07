@@ -1,4 +1,6 @@
-# Host-native configuration
+# Backend configuration
+
+## Native default
 
 Native mode needs Python 3.10+ and the controlling host's own authenticated
 agent capability. It does not load an env file, install an SDK, read API keys,
@@ -124,6 +126,31 @@ The final receipt separately records requested settings, observed settings,
 unknown usage, and the limited provenance of the context attestation. Keep
 the host result as evidence if telemetry is available. Do not substitute
 model self-identification for host metadata.
+
+## Explicit M365 backend
+
+M365 mode needs the already installed, authenticated `m365-copilot-api` CLI
+and Node. It does not replace the native default or change accounts. All
+commands start with `deep_think.py m365`; see
+[the complete lifecycle and report formats](references/m365-backend.md).
+
+`diagnose` queries the live catalog without inference. `select` and `prepare`
+are model-free; `launch --authorize-m365` sends exactly one frozen request.
+Runtime selection uses an exact advertised ID, `max`, and
+`--strict-selection`, checking live support again before dispatch. There is
+no alias translation, lower-effort fallback, or invented context tier.
+
+`ensemble-ultra` is the M365 profile default: Fable for landscape/counterexample
+and Astra/max for construction/audit/repair/synthesis. `max-strict` uses
+Astra/max throughout. Fable Chat has `efforts: []`,
+`effort_control: "unexposed"`, and a null requested effort; explicit Chat
+`--effort` is rejected by the CLI.
+
+M365 operations require the original absolute `--root`. On Windows the
+dispatcher invokes the installed `launch.mjs` with Node so piped UTF-8 is
+not lost by a PowerShell shim. The CLI must support `--verbatim-stdin` so
+frozen wire bytes are not trimmed. `--launcher` can name another installed
+launcher; it is not an account or backend fallback.
 
 ## Legacy API runner
 

@@ -5410,6 +5410,10 @@ def cli(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "azure":
         return legacy_cli(args[1:])
+    if args and args[0] == "m365":
+        from m365_research import main as m365_main
+
+        return m365_main(args[1:])
     from native_research import main as native_main
 
     return native_main(args)

@@ -1,0 +1,244 @@
+# Explicit M365 research backend
+
+Use this backend only when the user authorizes Microsoft 365 execution.
+It invokes the already installed `m365-copilot-api` using its existing login.
+Native execution remains the default. No Azure fallback, account changes,
+nested workers, or automatic model loops are introduced.
+
+## Capabilities and profiles
+
+Discover the current runtime, rather than treating a model alias or successful
+answer as capability evidence:
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" m365 diagnose `
+  --output "m365-catalog.json"
+
+python "<skill-dir>\scripts\deep_think.py" m365 select `
+  --catalog "m365-catalog.json" --profile ensemble-ultra --role landscape
+```
+
+`diagnose` makes a metadata query, not an inference request. The catalog
+contains its observation time and separate runtime/Chat rows. Discovery
+output is immutable at its selected path; use a new path for a new observation.
+
+| Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
+| --- | --- | --- |
+| `max-strict` | Astra/max | Astra/max |
+| `ensemble-ultra` | Advertised Fable runtime/max, otherwise Fable Chat with unexposed effort | Astra/max |
+
+`ensemble-ultra` is the default profile within this opt-in backend; installing
+the skill does not change the portable native default or authorize spending.
+Astra selection prefers advertised 6.2 over 6 and requires `max`.
+An ambiguous selection requires `--model` with an exact advertised ID.
+Runtime launch rechecks the live catalog and uses `--strict-selection`;
+it never translates an alias, lowers effort, or substitutes another family.
+`max-strict` cannot use Fable.
+
+The installed Fable Chat transport does not send an effort setting. Its
+`efforts` array is empty and `effort_control` is `unexposed`; internal effort
+is unknown. The CLI rejects explicit Chat `--effort` rather than silently
+ignoring it. `ensemble-ultra` names a research orchestration profile, not
+provider support for an `ultra` effort or a guarantee of greater compute.
+No model context tier/capacity is inferred from a catalog's character window.
+
+## One bounded action at a time
+
+Use the existing proof-search graph, not a competing M365 graph. The
+coordinator chooses one root-relevant action and records its scope, source
+closure, success/failure/inconclusive effects, stopping condition, and
+authorized budget. Not every investigation needs all roles.
+
+The advisory route is landscape -> construction -> counterexample -> audit
+-> synthesis. Construction and repair use Astra/max; adversarial Fable
+checks provide a different attack, not a substitute for proof audit.
+A defect requires a named repair obligation and fresh scrutiny of the changed
+dependency closure. Two repairs of the same obligation since the last
+landscape/replan checkpoint recommend a return to landscape. Other obligations
+are not collapsed into that count. The graph coordinator may instead park
+the route or choose a better root bridge.
+
+`status.next_roles` only recommends actions. It cannot dispatch, spend credits,
+accept a theorem, or bypass the graph's publication gate. Each model call
+needs separate explicit launch authorization; the CLI is not a budget ledger.
+Run all M365 calls one at a time. Dispatch/collection/cleanup are serialized
+within the chosen transcript root, not across unrelated roots or CLI users.
+
+## Freeze, authorize, collect
+
+Keep the original absolute transcript root and stable project slug:
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" m365 prepare `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --catalog "m365-catalog.json" --profile ensemble-ultra --role construction `
+  --action-id "selected-action" --input-revision 12 `
+  --prompt-file "bounded-question.md" --source "complete-required-proof.md"
+
+python "<skill-dir>\scripts\deep_think.py" m365 launch `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --request "<request-uuid>" --authorize-m365
+
+python "<skill-dir>\scripts\deep_think.py" m365 collect `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --request "<request-uuid>" --wait
+```
+
+Repeat `--source` for all required complete UTF-8 bodies. `prepare` preserves
+their exact bytes and hashes, the full visible input, selected settings,
+packet, and transmitted metadata wrapper. It makes zero model calls.
+`--max-packet-bytes` checks the whole transmitted input; it is a byte guard,
+not a token counter. An oversized input is rejected, never clipped.
+Launch captures a checksummed immutable byte buffer and uses the CLI's
+`--stdin --verbatim-stdin` mode, so surrounding whitespace and line endings
+are not silently changed. The required flag is checked before invocation.
+
+`launch` writes an immutable intent before starting a subprocess. Runtime
+requests use `agent run --background`; the actual task and original message
+IDs are bound in `launch.json`. The local UUID is never a service ID.
+Chat is synchronous and exposes no retrievable task/message IDs; both remain
+null. `collect` reads the original runtime message with `--message-id`, or
+archives the already returned Chat result without another inference.
+
+On Windows, the dispatcher uses Node with the installed
+`~\.local\share\m365-copilot-api\launch.mjs`, bypassing PowerShell shims that
+can drop piped stdin. `--launcher` can name an existing alternative launcher.
+No files are uploaded separately: complete inputs are inline. Do not include
+credentials, private tenant material, or sources the user has not authorized
+for this backend. The remote worker is instructed not to access tenant data
+or launch nested agents; this is not a technical permission sandbox.
+
+## Fresh, version-bound review
+
+Both `counterexample` and `audit` require a frozen candidate, distinct
+canonical scope IDs, and independent context. Define each scope's exact claim,
+hypotheses, and required source applications in the assignment/source bodies:
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" m365 prepare `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --catalog "m365-catalog.json" --profile ensemble-ultra --role audit `
+  --action-id "selected-action" --input-revision 13 `
+  --prompt-file "audit-scopes.md" --source "complete-premises.md" `
+  --candidate-file "candidate-proof.md" --scope "SCOPE-1" --scope "SCOPE-2" `
+  --context-mode independent --context-note "Fresh unprimed candidate audit."
+```
+
+Independent packets exclude previous assignments and favorable verdicts.
+Normal continuation includes complete visible inputs/answers for the same
+action since its last explicit checkpoint, not hidden reasoning.
+`--context-mode checkpoint --context-note "..."` rebases onto supplied
+synopsis and full necessary proof/source bodies; old records remain intact.
+
+The generated packet requires a final `## Delivery report` and one JSON fence:
+
+```json
+{
+  "request_id": "<exact-request-uuid>",
+  "packet_sha256": "<exact-packet-sha256>",
+  "read_complete": true,
+  "context_loss": false,
+  "source_ids": ["S0001", "S0002"],
+  "review": {
+    "candidate_sha256": "<exact-candidate-sha256>",
+    "scopes": [
+      {"id": "SCOPE-1", "grade": "no_defects", "summary": "Exact checks and evidence."},
+      {"id": "SCOPE-2", "grade": "inconclusive", "summary": "Required primary text unavailable."}
+    ],
+    "critical_errors": [],
+    "gaps": []
+  }
+}
+```
+
+Use the actual request/source IDs from the packet. `review` is required for
+review roles, not construction. Every canonical scope must appear exactly
+once with `no_defects`, `defects`, or `inconclusive`. Each critical error or
+proof gap names `scope_id`, `location`, and `issue`. Findings override clean
+grades, but a defective proof does not disprove its theorem. Inaccessible
+primary evidence is inconclusive, not a mathematical counterexample.
+
+Missing/malformed coverage, wrong hashes/IDs, incomplete output, or unknown
+context completeness blocks delivery admission. Reported context loss is
+preserved separately. Completeness remains a worker/operator attestation,
+not independent model-context telemetry. A clean scoped report is only a
+model review of this exact candidate/source version.
+
+After reading the complete result, freeze a local coordinator assessment:
+
+```json
+{
+  "request_id": "<exact-request-uuid>",
+  "candidate_sha256": "<exact-candidate-sha256-if-present>",
+  "disposition": "repair",
+  "repair_obligation": "uniform-limit-step",
+  "rationale": "The exact unresolved step and why this repair can address it."
+}
+```
+
+Record it with `m365 assess --root ROOT --project SLUG --request UUID
+--assessment-file FILE`. Dispositions are `continue`, `repair`, `replan`,
+`inconclusive`, or `ready_for_human_review`. Repair must name an obligation;
+defects/inconclusive reviews cannot promote the candidate. Only synthesis
+can become ready for human review, and that is still not theorem acceptance.
+Changed live candidate/source bytes cannot inherit a clean assessment.
+The old frozen version can still receive a non-promoting `repair`, `replan`,
+or `inconclusive` disposition, preserving its hash and marking stale sources.
+Then prepare a new frozen request and fresh review for the revised bytes.
+
+The proof-search coordinator independently checks the exact argument and
+updates the graph. Its **persist -> validate -> commit -> push -> verify
+remote** gate applies before further research. Neither `assess` nor a
+successful model call performs or certifies that gate.
+
+## Identity, recovery, and record ownership
+
+Records live at `deep-think-transcripts\<project>\m365\requests\<uuid>\`.
+Keep native/legacy records unchanged. A first M365 request alongside them
+requires an explicit `--migration-note` after reconciling prior work.
+One pending M365 invocation blocks new preparation; an already delivered
+same-action result needs assessment, not regeneration.
+
+Requested settings, per-message observations, latest task snapshots, usage,
+model review, coordinator disposition, and mathematical acceptance are
+separate. A launch label is not observed service telemetry. Unknown usage
+and Chat effort/model identity remain null. A missing/unrecognized Chat finish
+reason leaves termination unknown and keeps the duplicate/cleanup guards;
+text alone is not evidence that a truncated stream ended its execution.
+Latest `task_model`/`task_effort`
+do not establish what a historical bound message used.
+
+Keep raw CLI outputs in `private`, sealed by receipts/observation hashes.
+Catalogs and raw usage can include account allowance data: do not publish
+them blindly or copy them into proof evidence. Review every selected
+publishable path; `.gitignore` is not a privacy audit.
+
+A timeout or missing receipt leaves launch unknown, never safe to retry.
+`m365 reconcile` can recover a complete preserved launch response without
+inference. Otherwise provide `--evidence-file` with the exact request UUID,
+packet hash, actual `id` and `message_id`, plus `--reason` documenting the
+operator's source binding. Ambiguous matches remain unknown.
+`record-failure` needs an evidenced terminal outcome; it does not cancel work.
+Local format/decoding/display failures are not permission for a new model call.
+
+After archiving a bound terminal result, `m365 cleanup --authorize-cleanup`
+can delete only that owned runtime task and request its files' deletion.
+An exact already-missing response is archived without another deletion.
+Chat has no task cleanup ID; none is invented. Preserve local packets,
+answers, failures, and assessments. Never delete unknown/unarchived work.
+
+## Workflow provenance
+
+The adaptive search, location-specific defect reports, and targeted repair
+borrow concepts from [Rethlas](https://github.com/frenzymath/Rethlas) at
+`e7e48a6d30e7f0ddf0ed1909a594a1f0cfe2c2b7`
+(generation/verification instructions, verification schema, and failure
+analysis skills; Apache-2.0), not its code. This backend does not copy binary
+missing-evidence-as-wrong verdicts, unbounded completion loops, automatic
+verified-file promotion, or HTTP/WSL infrastructure.
+
+[Xean](https://github.com/andyzengmath/xean-skill) supplies source/edition-bound scopes,
+guarded identities, launch-loss reconciliation, complete UTF-8 handling,
+and separation of delivery, model report, operator assessment, and proof
+acceptance. A separately installed sibling skill is typically
+`..\xean\SKILL.md`. This backend does not launch Xean or replace its records.

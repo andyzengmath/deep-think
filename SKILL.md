@@ -1,14 +1,16 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native GPT Astra agents: prefer advertised GPT-6.2 Astra, then GPT-6 Astra, and ultra then max reasoning. Preserve complete source packets, visible research history, native job identities, and honest delivery receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable to Code, GitHub Copilot, Codex, Claude Code, and compatible hosts; model availability is checked, never assumed."
+description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 max-strict and Fable/Astra ensemble-ultra profiles. Prefer advertised Astra 6.2 over 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
 
-Use the controlling host's native research-agent capability, not Azure OpenAI
-or an independently authenticated API wrapper. The bundled Python recorder
-prepares immutable packets and reconciles results; **it never calls a model**.
-Native delegation is the execution step. Preparation alone is not research.
+By default, use the controlling host's native research-agent capability, not
+Azure OpenAI or an independently authenticated API wrapper. The native Python
+recorder prepares immutable packets and reconciles results; it never calls a
+model. Explicitly authorized M365 execution is a separate opt-in backend,
+not automatic failover. Its `launch` command dispatches one guarded request
+through the already installed `m365-copilot-api`. Preparation is never research.
 
 ## Start or resume
 
@@ -23,12 +25,35 @@ Native delegation is the execution step. Preparation alone is not research.
    catalog before requesting a worker. Prefer **Astra 6.2, then Astra 6**;
    within that model, prefer **ultra, then max**. Request long context when
    advertised. Never invent IDs, effort levels, `pro` flags, or context sizes.
-4. Inspect existing native receipts with `status`, and reconcile any previous
-   agent/session before launching again. A lost caller or missing launch
-   receipt does not prove that the native request never started.
+4. Inspect existing receipts with the selected backend's `status`, and
+   reconcile any previous agent/session before launching again. A lost caller
+   or missing launch receipt does not prove that the request never started.
 
 If you are already the delegated worker, execute your supplied role and scope.
 Do not delegate again, start another search loop, or create another packet.
+
+## Explicit M365 profiles
+
+When the user authorizes Microsoft 365 execution, follow
+[the M365 backend guide](references/m365-backend.md). Keep the original
+project slug and transcript root; M365 records live in a separate `m365`
+namespace without replacing native records or the proof graph.
+
+| Profile | Role allocation |
+| --- | --- |
+| `max-strict` | Advertised Astra 6.2, then 6, at `max` for every role. |
+| `ensemble-ultra` (M365 default) | Fable for landscape/counterexample; Astra/max for construction, audit, repair, and synthesis. |
+
+`ensemble-ultra` is an orchestration profile, not a new provider effort.
+Fable uses runtime/max only when advertised; otherwise its Chat route has
+unexposed effort, recorded as null. Never label that route `max`.
+
+Discover with `deep_think.py m365 diagnose`, prepare one source-complete
+role, then explicitly `launch --authorize-m365`. Fresh counterexample/audit
+requests require a frozen candidate and canonical scopes. Read the original
+task/message with `collect`; record a local `assess` disposition separately
+from theorem acceptance. `status` recommends roles but never dispatches them.
+The graph coordinator owns action selection, budgets, and publication gates.
 
 ## Execute one native turn
 
@@ -54,10 +79,9 @@ it is not a token counter or a claim about the model's capacity.
 
 Then invoke **one** native worker with the exact selected model/effort/tier:
 
-- In Code, use the native `task` tool. For the currently advertised catalog,
-  this is `model: "undocked-byok/gpt-6-astra"`, `reasoning_effort: "max"`,
-  `context_tier: "long_context"`. Re-discover rather than permanently pinning
-  this example. Use a fresh worker for an independent audit.
+- In Code, use the native `task` tool with the exact discovered model,
+  reasoning effort, and supported context tier. Use a fresh worker for an
+  independent audit; do not copy another host's model identifiers.
 - Other hosts must use their own documented native delegation mechanism.
   Model availability is not portable just because the packet is portable.
   If that host cannot select Astra at the requested effort, stop before

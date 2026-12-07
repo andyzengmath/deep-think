@@ -45,10 +45,12 @@ Use separate turns when the investigation is difficult:
    and the next decisive subproblem.
 
 Prefer a focused follow-up over asking one turn to explore every possible route.
-Use a fresh native worker and a complete frozen source packet for independent
-audit; another turn in the construction worker is self-review. Record requested
-and observed model/effort separately. Do not treat compute settings or a
-completed native run as evidence for the mathematical claim.
+Use a fresh worker and a complete frozen source packet for independent audit;
+another turn in the construction worker is self-review. Native execution is
+the default; explicitly authorized M365 profiles follow
+[their backend guide](m365-backend.md) with the same proof standards.
+Record requested and observed model/effort separately. Do not treat compute
+settings or a completed run as evidence for the mathematical claim.
 
 ## Audit completion claims
 

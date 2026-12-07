@@ -1,0 +1,823 @@
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+BACKEND = SCRIPTS / "m365_research.py"
+if BACKEND.exists():
+    spec = importlib.util.spec_from_file_location("m365_research", BACKEND)
+    m365 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m365)
+else:
+    m365 = None
+
+
+def catalog(runtime=None):
+    return {
+        "observed_at": "2026-12-07T05:00:00+00:00",
+        "source": "m365-copilot-api models --live -o json",
+        "chat": {
+            "models": [
+                {
+                    "id": "claude-fable",
+                    "window": 640000,
+                    "credits": True,
+                    "allowance": None,
+                    "efforts": [],
+                    "effort_control": "unexposed",
+                }
+            ]
+        },
+        "runtime": {
+            "live": True,
+            "models": runtime
+            if runtime is not None
+            else [
+                {
+                    "id": "gpt-6.2-astra",
+                    "efforts": ["low", "medium", "high", "xhigh", "max"],
+                    "provider": "openai",
+                    "credit_multiplier": 1,
+                    "fast": False,
+                }
+            ],
+        },
+    }
+
+
+class Client:
+    def __init__(
+        self,
+        request=None,
+        *,
+        lost=False,
+        malformed=False,
+        review=None,
+        cleanup_response=None,
+        finish_reason="stop",
+        on_models=None,
+    ):
+        self.request = request
+        self.lost = lost
+        self.malformed = malformed
+        self.review = review
+        self.cleanup_response = cleanup_response
+        self.finish_reason = finish_reason
+        self.on_models = on_models
+        self.catalog = catalog()
+        self.usage = {
+            "commands": [
+                {
+                    "name": "agent run",
+                    "flags": [
+                        {"name": "--strict-selection"},
+                        {"name": "--verbatim-stdin"},
+                    ],
+                },
+                {"name": "agent status", "flags": [{"name": "--message-id"}]},
+                {"name": "generate", "flags": [{"name": "--verbatim-stdin"}]},
+            ]
+        }
+        self.calls = []
+
+    def delivery(self):
+        report = {
+            "request_id": self.request["request_id"],
+            "packet_sha256": self.request["packet_sha256"],
+            "read_complete": True,
+            "context_loss": self.lost,
+            "source_ids": self.request["source_ids"],
+        }
+        if self.review is not None:
+            report["review"] = self.review
+        return (
+            "# Deep Think Result\n\nA candidate, not an accepted theorem.\n\n## Delivery report\n```json\n"
+            + json.dumps(report)
+            + "\n```\n"
+        )
+
+    def call(self, args, *, input_data=None):
+        self.calls.append((list(args), input_data))
+        returncode = 0
+        if args[0] == "--usage":
+            value = self.usage
+        elif args[0] == "models":
+            if self.on_models:
+                self.on_models()
+            value = self.catalog
+        elif args[:2] == ["agent", "run"]:
+            value = (
+                {}
+                if self.malformed
+                else {
+                    "id": "11111111-2222-4333-8444-555555555555",
+                    "message_id": "message-1",
+                    "backend": "cowork",
+                    "model": "gpt-6.2-astra",
+                    "effort": "max",
+                    "status": "queued",
+                }
+            )
+        elif args[0] == "generate":
+            value = {
+                "backend": "chat",
+                "model": "claude-fable",
+                "text": self.delivery(),
+                "finish_reason": self.finish_reason,
+                "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+            }
+        elif args[:2] == ["agent", "status"]:
+            value = {
+                "id": "11111111-2222-4333-8444-555555555555",
+                "message_id": "message-1",
+                "backend": "cowork",
+                "status": "completed",
+                "text": self.delivery(),
+                "model": None,
+                "effort": None,
+                "task_model": "gpt-6.2-astra",
+                "task_effort": "max",
+                "credits": 2.5,
+                "task_credits": 2.5,
+            }
+        elif args[:2] == ["agent", "delete"]:
+            returncode, value = self.cleanup_response or (
+                0,
+                {"deleted": [args[2]], "missing": [], "files_deleted": []},
+            )
+        else:
+            raise AssertionError(f"Unexpected CLI call: {args}")
+        return subprocess.CompletedProcess(
+            args, returncode, json.dumps(value).encode("utf-8"), b""
+        )
+
+    @property
+    def dispatches(self):
+        return [
+            call
+            for call in self.calls
+            if call[0][0] == "generate" or call[0][:2] == ["agent", "run"]
+        ]
+
+
+class M365Tests(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(m365, "The opt-in M365 backend is not implemented.")
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.project = "m365-test"
+        self.source = self.root / "proof.txt"
+        self.source.write_bytes(
+            "Complete source \u03b1\r\nlast line.\n".encode("utf-8")
+        )
+
+    def prepare(self, **changes):
+        values = {
+            "root": self.root,
+            "project": self.project,
+            "catalog": catalog(),
+            "prompt": "Execute one bounded role.",
+            "action_id": "root-bridge",
+            "role": "construction",
+            "profile": "ensemble-ultra",
+            "sources": [self.source],
+        }
+        values.update(changes)
+        return m365.prepare(**values)
+
+    def deliver(self, request, client=None):
+        client = client or Client(request)
+        m365.launch(
+            root=self.root,
+            project=self.project,
+            request_id=request["request_id"],
+            authorized=True,
+            client=client,
+        )
+        result = m365.collect(
+            root=self.root,
+            project=self.project,
+            request_id=request["request_id"],
+            client=client,
+        )
+        return result, client
+
+    def assessment(self, request, *, disposition="continue"):
+        value = {
+            "request_id": request["request_id"],
+            "disposition": disposition,
+            "rationale": "Coordinator checked the exact argument and its remaining obligations.",
+        }
+        if request.get("candidate_sha256"):
+            value["candidate_sha256"] = request["candidate_sha256"]
+        path = self.root / "assessment.json"
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return path
+
+    def review(self, request, *, grade="no_defects", gaps=None):
+        return {
+            "candidate_sha256": request["candidate_sha256"],
+            "scopes": [
+                {
+                    "id": "SCOPE-1",
+                    "grade": grade,
+                    "summary": "Checked the precise claim and required source applications.",
+                }
+            ],
+            "critical_errors": [],
+            "gaps": gaps or [],
+        }
+
+    def test_profiles_select_actual_routes_without_inventing_fable_effort(self):
+        fable = m365.select_model(catalog(), profile="ensemble-ultra", role="landscape")
+        self.assertEqual(
+            (fable["backend"], fable["model"], fable["reasoning_effort"]),
+            ("chat", "claude-fable", None),
+        )
+        self.assertEqual(fable["effort_control"], "unexposed")
+        strict = m365.select_model(catalog(), profile="max-strict", role="landscape")
+        self.assertEqual(
+            (strict["backend"], strict["model"], strict["reasoning_effort"]),
+            ("cowork", "gpt-6.2-astra", "max"),
+        )
+        self.assertIsNone(strict["context_tier"])
+        future = catalog(
+            [
+                {"id": "gpt-6.2-astra", "efforts": ["max"]},
+                {"id": "fable-5.2", "efforts": ["xhigh", "max"]},
+            ]
+        )
+        self.assertEqual(
+            m365.select_model(future, profile="ensemble-ultra", role="counterexample")[
+                "model"
+            ],
+            "fable-5.2",
+        )
+
+    def test_missing_live_catalog_and_lower_astra_effort_fail_closed(self):
+        for value in (
+            catalog([{"id": "gpt-6.2-astra", "efforts": ["xhigh"]}]),
+            catalog([{"id": "opus-5.5", "efforts": ["max"]}]),
+            {**catalog(), "runtime": {"live": False, "models": []}},
+        ):
+            with self.subTest(value=value), self.assertRaises(m365.M365ResearchError):
+                m365.select_model(value, profile="max-strict", role="audit")
+
+    def test_preparation_freezes_complete_bytes_and_leaves_native_records_untouched(
+        self,
+    ):
+        native_dir = self.root / self.project / "native"
+        native_dir.mkdir(parents=True)
+        (native_dir / "untouched.txt").write_bytes(b"original")
+        first = self.prepare(
+            migration_note="Authorized independent backend; native records preserved."
+        )
+        folder = Path(first["request_dir"])
+        self.assertEqual(
+            (folder / "sources" / "S0001.txt").read_bytes(), self.source.read_bytes()
+        )
+        self.assertIn(
+            "Complete source \u03b1", Path(first["packet"]).read_text("utf-8")
+        )
+        self.assertEqual((native_dir / "untouched.txt").read_bytes(), b"original")
+        self.assertFalse(first["inference_started_by_recorder"])
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "prepared",
+        )
+
+    def test_byte_guard_rejects_the_whole_transmitted_input_without_creating_a_request(
+        self,
+    ):
+        with self.assertRaisesRegex(m365.M365ResearchError, "do not truncate"):
+            self.prepare(max_packet_bytes=10)
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"], []
+        )
+
+    def test_fresh_audits_require_candidate_scope_and_full_independent_context(self):
+        for changes in (
+            {"role": "audit"},
+            {"role": "audit", "candidate_file": self.source, "scopes": ["SCOPE-1"]},
+            {
+                "role": "audit",
+                "candidate_file": self.source,
+                "scopes": ["SCOPE-1"],
+                "context_mode": "independent",
+            },
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaises(m365.M365ResearchError),
+            ):
+                self.prepare(**changes)
+        first = self.prepare()
+        self.deliver(first)
+        m365.assess(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            assessment_file=self.assessment(first),
+        )
+        audit = self.prepare(
+            role="audit",
+            candidate_file=self.source,
+            scopes=["SCOPE-1"],
+            context_mode="independent",
+            context_note="Fresh unprimed audit.",
+        )
+        self.assertNotIn(
+            "A candidate, not an accepted theorem",
+            Path(audit["packet"]).read_text("utf-8"),
+        )
+
+    def test_launch_authorization_and_fresh_selection_are_checked_before_dispatch(self):
+        first = self.prepare()
+        client = Client(first)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        client.catalog = catalog([{"id": "gpt-6.2-astra", "efforts": ["xhigh"]}])
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+
+    def test_runtime_round_trip_binds_message_and_preserves_truthful_settings(self):
+        first = self.prepare()
+        result, client = self.deliver(first)
+        args, payload = client.dispatches[0]
+        self.assertIn("--strict-selection", args)
+        self.assertIn("--verbatim-stdin", args)
+        self.assertEqual(payload, Path(first["wire"]).read_bytes())
+        status_call = next(
+            args for args, _ in client.calls if args[:2] == ["agent", "status"]
+        )
+        self.assertEqual(
+            status_call[status_call.index("--message-id") + 1], "message-1"
+        )
+        self.assertEqual(result["message_id"], "message-1")
+        self.assertIsNone(result["observed_model"])
+        self.assertIsNone(result["observed_effort"])
+        self.assertEqual(result["usage"]["credits"], 2.5)
+        self.assertEqual(result["mathematical_acceptance"], "not_assessed")
+        self.assertEqual(
+            m365.collect(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                client=client,
+            ),
+            result,
+        )
+        self.assertEqual(len(client.dispatches), 1)
+
+    def test_chat_round_trip_has_no_fake_native_id_or_requested_effort(self):
+        first = self.prepare(role="landscape")
+        result, client = self.deliver(first)
+        self.assertNotIn("--effort", client.dispatches[0][0])
+        self.assertIn("--verbatim-stdin", client.dispatches[0][0])
+        self.assertIsNone(result["agent_id"])
+        self.assertIsNone(result["observed_effort"])
+        self.assertIsNone(result["observed_model"])
+        self.assertIsNone(result["usage"]["credits"])
+        self.assertEqual(result["usage"]["input_tokens"], 200)
+        self.assertEqual(len(client.dispatches), 1)
+
+    def test_missing_verbatim_capability_blocks_dispatch_before_intent(self):
+        first = self.prepare()
+        client = Client(first)
+        client.usage["commands"][0]["flags"].pop()
+        with self.assertRaisesRegex(m365.M365ResearchError, "verbatim"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+
+    def test_chat_without_terminal_finish_reason_keeps_duplicate_and_cleanup_guards(
+        self,
+    ):
+        first = self.prepare(role="landscape")
+        result, client = self.deliver(first, Client(first, finish_reason=None))
+        self.assertEqual(result["status"], "unknown")
+        self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
+        with self.assertRaises(m365.M365ResearchError):
+            self.prepare(role="landscape")
+        with self.assertRaises(m365.M365ResearchError):
+            m365.cleanup(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(len(client.dispatches), 1)
+
+    def test_dispatch_uses_the_checked_buffer_if_disk_bytes_change_during_capability_query(
+        self,
+    ):
+        first = self.prepare()
+        original_wire = Path(first["wire"]).read_bytes()
+        client = Client(
+            first,
+            on_models=lambda: Path(first["wire"]).write_bytes(
+                b"Altered after admission."
+            ),
+        )
+        m365.launch(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            authorized=True,
+            client=client,
+        )
+        self.assertEqual(client.dispatches[0][1], original_wire)
+        with self.assertRaisesRegex(m365.M365ResearchError, "checksum"):
+            m365.status(root=self.root, project=self.project)
+
+    def test_lost_launch_identity_preserves_guard_and_blocks_resubmission(self):
+        first = self.prepare()
+        client = Client(first, malformed=True)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "launch_unknown",
+        )
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(len(client.dispatches), 1)
+        self.assertTrue(
+            (Path(first["request_dir"]) / "private" / "launch.stdout").exists()
+        )
+
+    def test_unknown_launch_output_is_sealed_against_silent_changes(self):
+        first = self.prepare()
+        client = Client(first, malformed=True)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        (Path(first["request_dir"]) / "private" / "launch.stdout").write_bytes(
+            b"altered"
+        )
+        with self.assertRaisesRegex(m365.M365ResearchError, "checksum"):
+            m365.status(root=self.root, project=self.project)
+
+    def test_reconcile_recovers_a_lost_local_receipt_without_another_model_call(self):
+        first = self.prepare()
+        client = Client(first)
+        m365.launch(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            authorized=True,
+            client=client,
+        )
+        (Path(first["request_dir"]) / "launch.json").unlink()
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "launch_unknown",
+        )
+        self.assertTrue(
+            callable(getattr(m365, "reconcile", None)),
+            "Missing no-dispatch reconciliation.",
+        )
+        m365.reconcile(
+            root=self.root, project=self.project, request_id=first["request_id"]
+        )
+        result = m365.collect(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            client=client,
+        )
+        self.assertEqual(result["status"], "delivered")
+        self.assertEqual(len(client.dispatches), 1)
+
+    def test_context_loss_is_preserved_as_operational_failure_not_a_math_verdict(self):
+        first = self.prepare()
+        result, _ = self.deliver(first, Client(first, lost=True))
+        self.assertEqual(result["status"], "context_lost")
+        self.assertIsNone(result["mathematical_verdict"])
+        self.assertFalse((Path(first["request_dir"]) / "completion.json").exists())
+
+    def test_packet_tampering_blocks_dispatch_and_status(self):
+        first = self.prepare()
+        Path(first["wire"]).write_bytes(b"clipped")
+        client = Client(first)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        with self.assertRaises(m365.M365ResearchError):
+            m365.status(root=self.root, project=self.project)
+        self.assertEqual(client.dispatches, [])
+
+    def test_scope_gaps_override_clean_grades_and_changed_candidates_cannot_inherit_review(
+        self,
+    ):
+        first = self.prepare(
+            role="audit",
+            candidate_file=self.source,
+            scopes=["SCOPE-1"],
+            context_mode="independent",
+            context_note="Fresh scoped audit.",
+        )
+        report = self.review(
+            first,
+            gaps=[
+                {
+                    "scope_id": "SCOPE-1",
+                    "location": "paragraph 2",
+                    "issue": "An existence step is unproved.",
+                }
+            ],
+        )
+        result, _ = self.deliver(first, Client(first, review=report))
+        self.assertEqual(result["model_review"]["verdict"], "defects")
+        with self.assertRaises(m365.M365ResearchError):
+            m365.assess(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                assessment_file=self.assessment(first, disposition="continue"),
+            )
+        self.source.write_bytes(b"Revised candidate.")
+        with self.assertRaises(m365.M365ResearchError):
+            m365.assess(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                assessment_file=self.assessment(first, disposition="repair"),
+            )
+
+    def test_missing_review_coverage_is_incomplete_not_a_clean_audit(self):
+        first = self.prepare(
+            role="audit",
+            candidate_file=self.source,
+            scopes=["SCOPE-1"],
+            context_mode="independent",
+            context_note="Fresh scoped audit.",
+        )
+        report = self.review(first)
+        report["scopes"] = []
+        result, _ = self.deliver(first, Client(first, review=report))
+        self.assertEqual(result["status"], "incomplete_delivery")
+        self.assertIsNone(result["mathematical_verdict"])
+
+    def test_stale_frozen_version_can_be_replanned_but_cannot_promote_changed_bytes(
+        self,
+    ):
+        options = {
+            "role": "audit",
+            "candidate_file": self.source,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh candidate/source-bound audit.",
+        }
+        first = self.prepare(**options)
+        self.deliver(first, Client(first, review=self.review(first)))
+        self.source.write_bytes(b"Revised candidate V2.")
+        with self.assertRaises(m365.M365ResearchError):
+            m365.assess(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                assessment_file=self.assessment(first),
+            )
+        with self.assertRaises(m365.M365ResearchError):
+            self.prepare(**options)
+        receipt = m365.assess(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            assessment_file=self.assessment(first, disposition="replan"),
+        )
+        self.assertTrue(receipt["stale_sources_at_assessment"])
+        self.assertEqual(receipt["candidate_sha256"], first["candidate_sha256"])
+        revised = self.prepare(**options)
+        self.assertNotEqual(revised["candidate_sha256"], first["candidate_sha256"])
+        self.assertFalse((Path(revised["request_dir"]) / "completion.json").exists())
+
+    def test_malformed_scope_ids_are_preserved_as_incomplete_delivery_not_a_crash(self):
+        first = self.prepare(
+            role="audit",
+            candidate_file=self.source,
+            scopes=["SCOPE-1"],
+            context_mode="independent",
+            context_note="Fresh scoped audit.",
+        )
+        report = self.review(first)
+        report["scopes"][0]["id"] = ["SCOPE-1"]
+        result, _ = self.deliver(first, Client(first, review=report))
+        self.assertEqual(result["status"], "incomplete_delivery")
+
+    def test_repairs_name_an_obligation_and_only_repeated_obligations_trigger_replanning(
+        self,
+    ):
+        for obligation, expected in (
+            ("existence-step", ["repair"]),
+            ("limit-step", ["repair"]),
+            ("existence-step", ["landscape"]),
+        ):
+            first = self.prepare(
+                role="audit",
+                candidate_file=self.source,
+                scopes=["SCOPE-1"],
+                context_mode="independent",
+                context_note="A fresh source-bound check.",
+            )
+            report = self.review(
+                first,
+                gaps=[
+                    {
+                        "scope_id": "SCOPE-1",
+                        "location": obligation,
+                        "issue": "An argument is missing.",
+                    }
+                ],
+            )
+            self.deliver(first, Client(first, review=report))
+            path = self.assessment(first, disposition="repair")
+            with self.assertRaises(m365.M365ResearchError):
+                m365.assess(
+                    root=self.root,
+                    project=self.project,
+                    request_id=first["request_id"],
+                    assessment_file=path,
+                )
+            assessment = json.loads(path.read_text("utf-8"))
+            assessment["repair_obligation"] = obligation
+            path.write_text(json.dumps(assessment), encoding="utf-8")
+            m365.assess(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                assessment_file=path,
+            )
+            self.assertEqual(
+                m365.status(root=self.root, project=self.project)["next_roles"],
+                expected,
+            )
+
+    def test_clean_audit_recommends_synthesis_but_never_accepts_theorem(self):
+        first = self.prepare(
+            role="audit",
+            candidate_file=self.source,
+            scopes=["SCOPE-1"],
+            context_mode="independent",
+            context_note="Fresh scoped audit.",
+        )
+        self.deliver(first, Client(first, review=self.review(first)))
+        assessment = m365.assess(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            assessment_file=self.assessment(first),
+        )
+        self.assertEqual(assessment["mathematical_acceptance"], "not_assessed")
+        state = m365.status(root=self.root, project=self.project)
+        self.assertEqual(state["next_roles"], ["synthesis"])
+
+    def test_cleanup_cannot_destroy_unknown_or_unarchived_work(self):
+        first = self.prepare()
+        client = Client(first)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.cleanup(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertFalse(
+            any(args[:2] == ["agent", "delete"] for args, _ in client.calls)
+        )
+        self.deliver(first, client)
+        m365.cleanup(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            authorized=True,
+            client=client,
+        )
+        self.assertEqual(
+            sum(args[:2] == ["agent", "delete"] for args, _ in client.calls), 1
+        )
+        self.assertTrue((Path(first["request_dir"]) / "answer.md").exists())
+
+    def test_cleanup_archives_already_missing_owned_task_and_does_not_retry(self):
+        first = self.prepare()
+        client = Client(
+            first,
+            cleanup_response=(
+                1,
+                {
+                    "deleted": [],
+                    "missing": ["11111111-2222-4333-8444-555555555555"],
+                    "files_deleted": [],
+                },
+            ),
+        )
+        self.deliver(first, client)
+        receipt = m365.cleanup(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            authorized=True,
+            client=client,
+        )
+        self.assertTrue(receipt["already_missing"])
+        self.assertTrue(
+            (Path(first["request_dir"]) / "private" / "cleanup-0001.stdout").exists()
+        )
+        self.assertTrue((Path(first["request_dir"]) / "answer.md").exists())
+        self.assertEqual(
+            m365.cleanup(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            ),
+            receipt,
+        )
+        self.assertEqual(
+            sum(args[:2] == ["agent", "delete"] for args, _ in client.calls), 1
+        )
+
+    def test_cleanup_does_not_accept_another_tasks_missing_response(self):
+        first = self.prepare()
+        client = Client(
+            first, cleanup_response=(1, {"deleted": [], "missing": ["another-task"]})
+        )
+        self.deliver(first, client)
+        with self.assertRaises(m365.M365ResearchError):
+            m365.cleanup(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertFalse((Path(first["request_dir"]) / "cleanup.json").exists())
+
+
+class M365CliTests(unittest.TestCase):
+    def test_entrypoint_exposes_opt_in_m365_without_changing_native_default(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "deep_think.py"), "m365", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("prepare", result.stdout)
+        self.assertIn("launch", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
