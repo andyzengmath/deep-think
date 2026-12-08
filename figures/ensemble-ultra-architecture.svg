@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="title desc">
+  <title id="title">M365 ensemble-ultra: different models for different roles</title>
+  <desc id="desc">Freeze one authorized role. Route landscape and counterexample work to Fable, or construction, audit, repair, and synthesis to Astra at max effort. Collect the original runtime message or returned Chat answer. Assess locally or reconcile without a blind retry.</desc>
+  <style>
+    .label { font: 700 13px Consolas, 'Courier New', monospace; letter-spacing: 1.4px; }
+    .heading { font: 700 39px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
+    .step { font: 700 23px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
+    .body { font: 17px 'Segoe UI', Arial, sans-serif; fill: #cbd5e1; }
+    .route { font: 700 16px 'Segoe UI', Arial, sans-serif; }
+    .role { font: 14px 'Segoe UI', Arial, sans-serif; fill: #cbd5e1; }
+    .connector { fill: none; stroke: #64748b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect x="1" y="1" width="958" height="386" rx="26" fill="#020617" stroke="#334155" stroke-width="2"/>
+  <text class="label" x="36" y="43" fill="#c4b5fd">02 / M365 ENSEMBLE-ULTRA</text>
+  <text class="heading" x="36" y="87">Different models for different roles</text>
+  <rect x="740" y="33" width="184" height="27" rx="13.5" fill="#211938" stroke="#635389"/>
+  <text class="label" x="832" y="51" text-anchor="middle" fill="#c4b5fd">M365 DEFAULT</text>
+
+  <path class="connector" d="M315 187h22m-6-6 6 6-6 6m292-6h22m-6-6 6 6-6 6M788 259v24H255v22m450-22v22"/>
+  <rect x="36" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
+  <rect x="344" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
+  <rect x="652" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
+  <text class="label" x="54" y="143" fill="#94a3b8">01 / PREPARE LOCALLY</text>
+  <text class="step" x="54" y="181">Freeze the request</text>
+  <text class="body" x="54" y="212">One role and full sources</text>
+  <text class="body" x="54" y="235">Reviews bind the candidate</text>
+
+  <text class="label" x="362" y="143" fill="#cbd5e1">02 / ROUTE ONE CALL</text>
+  <rect x="358" y="153" width="244" height="42" rx="7" fill="#211938"/>
+  <rect x="358" y="203" width="244" height="42" rx="7" fill="#11203a"/>
+  <text class="route" x="370" y="170" fill="#c4b5fd">Fable</text>
+  <text class="role" x="370" y="190">Explore or seek counterexamples</text>
+  <text class="route" x="370" y="220" fill="#93c5fd">Astra / max</text>
+  <text class="role" x="370" y="240">Build, audit, repair, or synthesize</text>
+
+  <text class="label" x="670" y="143" fill="#94a3b8">03 / BIND DELIVERY</text>
+  <text class="step" x="670" y="181">Collect the result</text>
+  <text class="body" x="670" y="212">Original runtime message</text>
+  <text class="body" x="670" y="235">or returned Chat answer</text>
+
+  <rect x="36" y="305" width="438" height="60" rx="12" fill="#10231f" stroke="#3b8463"/>
+  <rect x="486" y="305" width="438" height="60" rx="12" fill="#241c13" stroke="#77532c"/>
+  <text class="label" x="54" y="328" fill="#86efac">IF COMPLETE</text>
+  <text class="body" x="54" y="351">Assess locally; choose the next action</text>
+  <text class="label" x="504" y="328" fill="#fcd34d">IF BLOCKED OR UNKNOWN</text>
+  <text class="body" x="504" y="351">Preserve and reconcile; no blind retry</text>
+</svg>
