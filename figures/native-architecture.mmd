@@ -8,7 +8,7 @@ config:
 ---
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One role, exact scope, authorized budget"]:::control
-    packet["LOCAL PREPARATION - NO INFERENCE<br/>Select advertised Astra 6.2 before 6<br/>ultra before max; freeze full source/history"]:::record
+    packet["LOCAL PREPARATION - NO INFERENCE<br/>Select advertised Astra 6.3, then 6.2, then 6<br/>ultra before max; freeze full source/history"]:::record
     worker["ONE HOST-NATIVE ASTRA WORKER<br/>Bounded construction, challenge, audit or synthesis<br/>Independent audit = fresh, unprimed worker"]:::astra
     identity["ATTACH + READ THE SAME AGENT<br/>Actual agent ID, complete answer and handoff"]:::record
     delivery{"Complete delivery?<br/>Context retained?"}:::guard

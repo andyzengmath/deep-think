@@ -46,9 +46,9 @@ not a theorem: the argument still needs to be checked.
 
 | Mode | Use it when | Execution policy |
 | --- | --- | --- |
-| [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Advertised Astra 6.2 before 6; ultra before max within that model. |
+| [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Advertised Astra 6.3, then 6.2, then 6; ultra before max within that model. |
 | [M365 ensemble-ultra](#m365-ensemble-ultra) | You want complementary model roles and have authorized M365. | Fable explores and challenges; Astra/max constructs, audits, repairs, and synthesizes. |
-| [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Advertised Astra 6.2 before 6 at max for every role. |
+| [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Advertised Astra 6.3, then 6.2, then 6, at max for every role. |
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | Explicit historical configuration; never an automatic fallback. |
 
 M365 requires an installed, authenticated
@@ -82,7 +82,7 @@ votes, and each action uses its own frozen packet and authorization.
 
 ### M365 max-strict
 
-[![Max-strict: freeze one role and its evidence, use advertised Astra/max, then collect the original message and check review scope coverage.](figures/max-strict-architecture.svg)](figures/max-strict-architecture.svg)
+[![Max-strict: freeze one role and its evidence, use advertised Astra/max, then collect the original result and check review scope coverage.](figures/max-strict-architecture.svg)](figures/max-strict-architecture.svg)
 
 The model policy is the same across roles. A fresh, version-bound review
 is independent of the construction session, not necessarily a different model.

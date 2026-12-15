@@ -1,6 +1,6 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 max-strict and Fable/Astra ensemble-ultra profiles. Prefer advertised Astra 6.2 over 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
+description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 max-strict and Fable/Astra ensemble-ultra profiles. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
@@ -22,7 +22,7 @@ through the already installed `m365-copilot-api`. Preparation is never research.
    Select one bounded action, exact scope, source closure, and authorized budget.
 3. Read [host compatibility](references/native-hosts.md) and
    [configuration](CONFIGURATION.md). Inspect this host's actual model/tool
-   catalog before requesting a worker. Prefer **Astra 6.2, then Astra 6**;
+   catalog before requesting a worker. Prefer **Astra 6.3, then 6.2, then 6**;
    within that model, prefer **ultra, then max**. Request long context when
    advertised. Never invent IDs, effort levels, `pro` flags, or context sizes.
 4. Inspect existing receipts with the selected backend's `status`, and
@@ -41,12 +41,14 @@ namespace without replacing native records or the proof graph.
 
 | Profile | Role allocation |
 | --- | --- |
-| `max-strict` | Advertised Astra 6.2, then 6, at `max` for every role. |
+| `max-strict` | Advertised Astra 6.3, then 6.2, then 6, at `max` for every role. |
 | `ensemble-ultra` (M365 default) | Fable for landscape/counterexample; Astra/max for construction, audit, repair, and synthesis. |
 
 `ensemble-ultra` is an orchestration profile, not a new provider effort.
 Fable uses runtime/max only when advertised; otherwise its Chat route has
 unexposed effort, recorded as null. Never label that route `max`.
+Astra uses Chat only for a version whose live Chat row exposes `max`; its
+receipt keeps that effort as requested, not observed.
 
 Discover with `deep_think.py m365 diagnose`, prepare one source-complete
 role, then explicitly `launch --authorize-m365`. Fresh counterexample/audit

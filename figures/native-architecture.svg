@@ -25,7 +25,7 @@
 
   <text class="label" x="362" y="143" fill="#93c5fd">02 / DELEGATE</text>
   <text class="step" x="362" y="181">One Astra worker</text>
-  <text class="body" x="362" y="212">6.2 before 6; ultra before max</text>
+  <text class="body" x="362" y="212">6.3 first; ultra before max</text>
   <text class="body" x="362" y="235">Fresh worker for audit</text>
 
   <text class="label" x="670" y="143" fill="#94a3b8">03 / BIND DELIVERY</text>

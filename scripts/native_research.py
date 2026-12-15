@@ -15,7 +15,12 @@ from pathlib import Path
 
 FORMAT = "deep-think-native-v1"
 PROJECT = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
-ASTRA = {"gpt-6.2-astra": 2, "gpt-62-astra": 2, "gpt-6-astra": 0}
+ASTRA = {
+    "gpt-6.3-astra": 3,
+    "gpt-6.2-astra": 2,
+    "gpt-62-astra": 2,
+    "gpt-6-astra": 0,
+}
 EFFORTS = ("ultra", "max")
 PENDING = {"prepared_or_launch_unknown", "launched"}
 INSTRUCTIONS = """You are a mathematical research worker, not a proof oracle.
@@ -242,7 +247,7 @@ def select_model(catalog, model_id=None):
         candidates.append((family, identifier, effort, tier))
     if not candidates:
         raise NativeResearchError(
-            "This host does not advertise an available Astra 6.2/6 with ultra or max. "
+            "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. "
             "Do not substitute Azure, another model family, or a lower effort."
         )
     best = max(item[0] for item in candidates)

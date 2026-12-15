@@ -1,9 +1,12 @@
 # M365 max-strict architecture
 
-Every selected role uses an advertised Astra runtime model at max, preferring
-6.2 over 6. The model family stays fixed by policy; review independence comes
-from fresh context and version-bound candidate/source packets. Roles are
-selected one at a time, not dispatched as an automatic chain.
+Every selected role uses an advertised Astra model at max, preferring 6.3,
+then 6.2, then 6. The runtime route is strictly selected and wins within a
+version; a version offered only on Chat qualifies when its live Chat row
+exposes max, which is then requested, not observed. The model family stays
+fixed by policy; review independence comes from fresh context and
+version-bound candidate/source packets. Roles are selected one at a time,
+not dispatched as an automatic chain.
 
 ```mermaid
 ---
@@ -16,8 +19,8 @@ config:
 ---
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One bounded role, exact scope and budget"]:::control
-    roles["ADVERTISED ASTRA 6.2 BEFORE 6 / MAX<br/>Landscape / construction / counterexample<br/>Audit / repair / synthesis"]:::astra
-    invoke["ONE STRICT RUNTIME REQUEST<br/>Freeze sources, authorize launch, collect original message<br/>Exact live model / max; no substitution or downgrade"]:::record
+    roles["ADVERTISED ASTRA 6.3, THEN 6.2, THEN 6 / MAX<br/>Landscape / construction / counterexample<br/>Audit / repair / synthesis"]:::astra
+    invoke["ONE EXACT-SELECTION REQUEST<br/>Freeze sources, authorize launch, collect original result<br/>Exact advertised model / max; no substitution or downgrade"]:::record
     independence["INDEPENDENT REVIEW CONTEXT<br/>Fresh candidate + full premises + canonical scopes<br/>Same model family, NOT the constructor's session"]:::astra
     delivery{"Admit delivery?<br/>Context retained?"}:::guard
     unresolved["PRESERVE + RECONCILE<br/>Unknown is not safe to retry"]:::guard

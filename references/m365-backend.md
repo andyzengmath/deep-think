@@ -29,7 +29,7 @@ output is immutable at its selected path; use a new path for a new observation.
 
 `ensemble-ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
-Astra selection prefers advertised 6.2 over 6 and requires `max`.
+Astra selection prefers advertised 6.3, then 6.2, then 6, and requires `max`.
 An ambiguous selection requires `--model` with an exact advertised ID.
 Runtime launch rechecks the live catalog and uses `--strict-selection`;
 it never translates an alias, lowers effort, or substitutes another family.
@@ -41,6 +41,21 @@ is unknown. The CLI rejects explicit Chat `--effort` rather than silently
 ignoring it. `ensemble-ultra` names a research orchestration profile, not
 provider support for an `ultra` effort or a guarantee of greater compute.
 No model context tier/capacity is inferred from a catalog's character window.
+
+An Astra version that the CLI offers only on Chat, such as GPT-6.3 Astra,
+qualifies for Astra roles only when its Chat row lists `max` and an
+`effort_control` other than `unexposed`. Launch then sends
+`generate --effort max`. Chat returns no effort telemetry, so the receipt
+keeps `max` as the requested setting and the observed effort null. Within
+one version the runtime route wins, because `--strict-selection` enforces its
+effort. A CLI that rejects Chat `--effort` (`effort_control_unavailable`)
+leaves the request `not_started`, before dispatch.
+
+Chat rows describe the installed transport, not account entitlement.
+GPT-6.3 Astra is served only to premium M365 accounts. A licence refusal is
+a failed launch to reconcile and record, never a fallback to an older
+version. To use one deliberately, prepare a new request with its exact ID,
+such as `--model gpt-6.2-astra`.
 
 ## One bounded action at a time
 

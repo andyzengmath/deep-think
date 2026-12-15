@@ -153,7 +153,7 @@ def diagnose(*, client=None):
             for m in runtime
             if FABLE.fullmatch(m["id"])
         ],
-        "note": "Chat exposes no effort control; successful text and model labels do not establish internal effort or model identity.",
+        "note": "Deep Think sends a Chat effort only to an Astra model whose live entry exposes max, and records it as requested, not confirmed. Successful text and model labels do not establish internal effort or model identity.",
     }
     return catalog
 
@@ -170,22 +170,39 @@ def select_model(
     )
     if not advisory or explicit_astra:
         candidates = [
-            m
+            ("cowork", m)
             for m in runtime
             if records._model_family(m["id"]) is not None
             and "max" in m.get("efforts", [])
             and m.get("available") is not False
             and (model_id is None or m["id"] == model_id)
+        ] + [
+            # Chat qualifies only where the live catalog exposes a max control.
+            ("chat", m)
+            for m in chat
+            if records._model_family(m["id"]) is not None
+            and "max" in m.get("efforts", [])
+            and isinstance(m.get("effort_control"), str)
+            and m["effort_control"].strip() not in {"", "unexposed"}
+            and m.get("available") is not False
+            and (model_id is None or m["id"] == model_id)
         ]
         if not candidates:
             raise M365ResearchError(
-                "No advertised Astra 6.2/6 at max. Do not downgrade effort or substitute another family."
+                "No advertised Astra 6.3/6.2/6 at max. Do not downgrade effort or substitute another family."
             )
-        best = max(records._model_family(m["id"]) for m in candidates)
-        candidates = [m for m in candidates if records._model_family(m["id"]) == best]
+        best = max(records._model_family(m["id"]) for _, m in candidates)
+        candidates = [
+            (backend, m)
+            for backend, m in candidates
+            if records._model_family(m["id"]) == best
+        ]
+        # The runtime enforces effort with strict selection; prefer it per version.
+        if any(backend == "cowork" for backend, _ in candidates):
+            candidates = [item for item in candidates if item[0] == "cowork"]
     else:
         candidates = [
-            m
+            ("cowork", m)
             for m in runtime
             if FABLE.fullmatch(m["id"])
             and "max" in m.get("efforts", [])
@@ -220,15 +237,18 @@ def select_model(
             }
     if len(candidates) != 1:
         raise M365ResearchError(
-            "Multiple matching runtime models; select one exact advertised ID."
+            "Multiple matching models; select one exact advertised ID."
         )
+    backend, model = candidates[0]
     return {
         "host": "m365",
-        "backend": "cowork",
-        "model": candidates[0]["id"],
+        "backend": backend,
+        "model": model["id"],
         "reasoning_effort": "max",
         "context_tier": None,
-        "effort_control": "live_catalog",
+        "effort_control": "live_catalog"
+        if backend == "cowork"
+        else model["effort_control"],
         "catalog_source": catalog["source"],
         "catalog_observed_at": catalog["observed_at"],
     }
@@ -735,18 +755,12 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 raise M365ResearchError(
                     "Live capabilities differ from the frozen selection; prepare a newly bound packet."
                 )
-        args = (
-            [
-                "generate",
-                "--backend",
-                "chat",
-                "-m",
-                selected["model"],
-                "--stdin",
-                "--verbatim-stdin",
-            ]
-            if selected["backend"] == "chat"
-            else [
+        if selected["backend"] == "chat":
+            args = ["generate", "--backend", "chat", "-m", selected["model"]]
+            if selected["reasoning_effort"]:
+                args += ["--effort", selected["reasoning_effort"]]
+        else:
+            args = [
                 "agent",
                 "run",
                 "--backend",
@@ -757,10 +771,8 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 selected["reasoning_effort"],
                 "--strict-selection",
                 "--background",
-                "--stdin",
-                "--verbatim-stdin",
             ]
-        ) + ["-o", "json", "--agent-mode"]
+        args += ["--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"]
         intent = {
             **_identity(row),
             "at": records._now(),
@@ -799,13 +811,14 @@ def launch(*, root, project, request_id, authorized=False, client=None):
             except M365ResearchError:
                 error = {}
             if (
-                error.get("code") == "strict_selection_failed"
+                error.get("code")
+                in {"strict_selection_failed", "effort_control_unavailable"}
                 and result.returncode == 2
             ):
                 return _failure(
                     row,
                     "not_started",
-                    "Strict CLI selection refused before dispatch.",
+                    "The CLI refused the exact model/effort selection before dispatch.",
                     "private/launch.stderr",
                 )
             raise M365ResearchError(
