@@ -25,7 +25,7 @@ output is immutable at its selected path; use a new path for a new observation.
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
 | `max-strict` | Astra/max | Astra/max |
-| `ensemble-ultra` | Advertised Fable runtime/max, otherwise Fable Chat with unexposed effort | Astra/max |
+| `ensemble-ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort | Astra/max |
 
 `ensemble-ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
@@ -35,25 +35,30 @@ Runtime launch rechecks the live catalog and uses `--strict-selection`;
 it never translates an alias, lowers effort, or substitutes another family.
 `max-strict` cannot use Fable.
 
-The installed Fable Chat transport does not send an effort setting. Its
-`efforts` array is empty and `effort_control` is `unexposed`; internal effort
-is unknown. The CLI rejects explicit Chat `--effort` rather than silently
-ignoring it. `ensemble-ultra` names a research orchestration profile, not
-provider support for an `ultra` effort or a guarantee of greater compute.
-No model context tier/capacity is inferred from a catalog's character window.
+On Chat, only GPT-6.3 Astra and Fable take an effort; the CLI sends it as
+the web client's thinking level. Under `models --live`, their `efforts` are
+the levels this account's model selector offers now, with
+`effort_control: "thinking_level"` and a Chat section marked `"live": true`.
+Every other Chat model reports `efforts: []` and `unexposed`, and the CLI
+rejects `--effort` for it rather than silently ignoring it. `ensemble-ultra`
+names a research orchestration profile, not provider support for an `ultra`
+effort or a guarantee of greater compute. No model context tier/capacity is
+inferred from a catalog's character window.
 
-An Astra version that the CLI offers only on Chat, such as GPT-6.3 Astra,
-qualifies for Astra roles only when its Chat row lists `max` and an
-`effort_control` other than `unexposed`. Launch then sends
-`generate --effort max`. Chat returns no effort telemetry, so the receipt
+A Chat row qualifies for `max` only when that live selector offers it. Astra
+then uses Chat for a version the runtime lacks, such as GPT-6.3 Astra, and
+Fable uses it when no Fable runtime model is advertised. Launch sends
+`generate --effort max --strict-selection`: the CLI rechecks the selector
+and refuses before dispatch (`strict_selection_failed`, or
+`effort_control_unavailable` from a CLI without Chat efforts), leaving the
+request `not_started`. Chat returns no effort telemetry, so the receipt
 keeps `max` as the requested setting and the observed effort null. Within
-one version the runtime route wins, because `--strict-selection` enforces its
-effort. A CLI that rejects Chat `--effort` (`effort_control_unavailable`)
-leaves the request `not_started`, before dispatch.
+one version the runtime route wins. Without a live `max`, Astra stays off
+Chat and Fable Chat sends no effort, recorded as null.
 
-Chat rows describe the installed transport, not account entitlement.
-GPT-6.3 Astra is served only to premium M365 accounts. A licence refusal is
-a failed launch to reconcile and record, never a fallback to an older
+The selector reflects the account: one that isn't offered GPT-6.3 Astra at
+`max` gets the newest Astra the runtime offers instead. A refusal at launch
+is a failed launch to reconcile and record, never a fallback to an older
 version. To use one deliberately, prepare a new request with its exact ID,
 such as `--model gpt-6.2-astra`.
 
@@ -217,9 +222,10 @@ same-action result needs assessment, not regeneration.
 Requested settings, per-message observations, latest task snapshots, usage,
 model review, coordinator disposition, and mathematical acceptance are
 separate. A launch label is not observed service telemetry. Unknown usage
-and Chat effort/model identity remain null. A missing/unrecognized Chat finish
-reason leaves termination unknown and keeps the duplicate/cleanup guards;
-text alone is not evidence that a truncated stream ended its execution.
+and observed Chat effort/model identity remain null. A missing/unrecognized
+Chat finish reason leaves termination unknown and keeps the duplicate/cleanup
+guards; text alone is not evidence that a truncated stream ended its
+execution.
 Latest `task_model`/`task_effort`
 do not establish what a historical bound message used.
 

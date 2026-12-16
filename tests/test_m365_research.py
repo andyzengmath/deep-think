@@ -33,13 +33,21 @@ ASTRA_63_CHAT = {
     "efforts": ["low", "medium", "high", "xhigh", "max"],
     "effort_control": "thinking_level",
 }
+FABLE_MAX_CHAT = {
+    **FABLE_CHAT,
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
+    "effort_control": "thinking_level",
+}
 
 
-def catalog(runtime=None, chat=None):
+def catalog(runtime=None, chat=None, chat_live=True):
+    chat_section = {"models": chat if chat is not None else [FABLE_CHAT]}
+    if chat_live is not None:
+        chat_section["live"] = chat_live
     return {
         "observed_at": "2026-12-07T05:00:00+00:00",
         "source": "m365-copilot-api models --live -o json",
-        "chat": {"models": chat if chat is not None else [FABLE_CHAT]},
+        "chat": chat_section,
         "runtime": {
             "live": True,
             "models": runtime
@@ -331,6 +339,16 @@ class M365Tests(unittest.TestCase):
                     )["model"],
                     "gpt-6.2-astra",
                 )
+        for chat_live in (False, None):
+            with self.subTest(chat_live=chat_live):
+                self.assertEqual(
+                    m365.select_model(
+                        catalog(runtime, chat, chat_live=chat_live),
+                        profile="max-strict",
+                        role="audit",
+                    )["model"],
+                    "gpt-6.2-astra",
+                )
         both = catalog(runtime + [{"id": "gpt-6.3-astra", "efforts": ["max"]}], chat)
         self.assertEqual(
             m365.select_model(both, profile="ensemble-ultra", role="repair")["backend"],
@@ -342,6 +360,41 @@ class M365Tests(unittest.TestCase):
         self.assertEqual(
             (advisory["model"], advisory["reasoning_effort"]), ("claude-fable", None)
         )
+
+    def test_fable_chat_requests_max_only_when_the_live_selector_offers_it(self):
+        fable_max = catalog(chat=[FABLE_MAX_CHAT])
+        offered = m365.select_model(
+            fable_max, profile="ensemble-ultra", role="counterexample"
+        )
+        self.assertEqual(
+            (
+                offered["backend"],
+                offered["model"],
+                offered["reasoning_effort"],
+                offered["effort_control"],
+            ),
+            ("chat", "claude-fable", "max", "thinking_level"),
+        )
+        for chat_live in (False, None):
+            with self.subTest(chat_live=chat_live):
+                unverified = m365.select_model(
+                    catalog(chat=[FABLE_MAX_CHAT], chat_live=chat_live),
+                    profile="ensemble-ultra",
+                    role="counterexample",
+                )
+                self.assertEqual(
+                    (unverified["reasoning_effort"], unverified["effort_control"]),
+                    (None, "unexposed"),
+                )
+        first = self.prepare(catalog=fable_max, role="landscape")
+        client = Client(first)
+        client.catalog = fable_max
+        result, client = self.deliver(first, client)
+        args = client.dispatches[0][0]
+        self.assertEqual(args[args.index("--effort") + 1], "max")
+        self.assertIn("--strict-selection", args)
+        self.assertEqual(result["status"], "delivered")
+        self.assertIsNone(result["observed_effort"])
 
     def test_missing_live_catalog_and_lower_astra_effort_fail_closed(self):
         for value in (
@@ -494,27 +547,32 @@ class M365Tests(unittest.TestCase):
         self.assertEqual(args[:3], ["generate", "--backend", "chat"])
         self.assertEqual(args[args.index("-m") + 1], "gpt-6.3-astra")
         self.assertEqual(args[args.index("--effort") + 1], "max")
-        self.assertNotIn("--strict-selection", args)
+        self.assertIn("--strict-selection", args)
         self.assertEqual(result["status"], "delivered")
         self.assertEqual(result["requested"]["reasoning_effort"], "max")
         self.assertIsNone(result["observed_effort"])
 
     def test_cli_refusing_chat_effort_is_recorded_as_not_started(self):
         astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
-        first = self.prepare(catalog=astra_chat, profile="max-strict")
-        refusal = {"code": "effort_control_unavailable", "exit_code": 2}
-        client = Client(first, launch_error=(2, refusal))
-        client.catalog = astra_chat
-        result = m365.launch(
-            root=self.root,
-            project=self.project,
-            request_id=first["request_id"],
-            authorized=True,
-            client=client,
-        )
-        self.assertEqual(result["status"], "not_started")
-        self.assertIsNone(result["mathematical_verdict"])
-        self.assertEqual(len(client.dispatches), 1)
+        for code in ("strict_selection_failed", "effort_control_unavailable"):
+            with self.subTest(code=code):
+                project = "refused-" + code.split("_")[0]
+                first = self.prepare(
+                    catalog=astra_chat, profile="max-strict", project=project
+                )
+                refusal = {"code": code, "exit_code": 2}
+                client = Client(first, launch_error=(2, refusal))
+                client.catalog = astra_chat
+                result = m365.launch(
+                    root=self.root,
+                    project=project,
+                    request_id=first["request_id"],
+                    authorized=True,
+                    client=client,
+                )
+                self.assertEqual(result["status"], "not_started")
+                self.assertIsNone(result["mathematical_verdict"])
+                self.assertEqual(len(client.dispatches), 1)
 
     def test_missing_verbatim_capability_blocks_dispatch_before_intent(self):
         first = self.prepare()

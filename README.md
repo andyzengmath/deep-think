@@ -47,14 +47,19 @@ not a theorem: the argument still needs to be checked.
 | Mode | Use it when | Execution policy |
 | --- | --- | --- |
 | [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Advertised Astra 6.3, then 6.2, then 6; ultra before max within that model. |
-| [M365 ensemble-ultra](#m365-ensemble-ultra) | You want complementary model roles and have authorized M365. | Fable explores and challenges; Astra/max constructs, audits, repairs, and synthesizes. |
+| [M365 ensemble-ultra](#m365-ensemble-ultra) | You want complementary model roles and have authorized M365. | Fable explores and challenges, at max where offered; Astra/max, 6.3 first, constructs, audits, repairs, and synthesizes. |
 | [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Advertised Astra 6.3, then 6.2, then 6, at max for every role. |
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | Explicit historical configuration; never an automatic fallback. |
 
 M365 requires an installed, authenticated
 [m365-copilot-api](https://github.com/andyzengmath/m365-copilot-api) and Node.
+On M365, GPT-6.3 Astra and Fable take `max` as a Chat thinking level. Deep
+Think requests it only where `models --live` shows that your account's model
+selector offers it, and launch rechecks with `--strict-selection`. An older
+CLI without Chat thinking levels keeps Astra roles on the newest Astra the
+agent runtime offers at max, and sends Fable Chat no effort. A refused
+launch is never retried on another model.
 `ensemble-ultra` is the M365 profile default, not a provider effort level.
-Fable uses runtime/max only if advertised; otherwise Chat effort is unknown.
 Each M365 call needs authorization; installing the skill does not authorize
 spending or sending sources.
 

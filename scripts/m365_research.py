@@ -145,17 +145,35 @@ def diagnose(*, client=None):
     }
     runtime, chat = _catalog(catalog)
     catalog["diagnosis"] = {
-        "fable_chat": [m["id"] for m in chat if FABLE.fullmatch(m["id"])],
-        "fable_chat_selectable_efforts": [],
-        "fable_chat_internal_effort": None,
+        "chat_selector_live": catalog["chat"].get("live") is True,
+        "fable_chat": [
+            {
+                "id": m["id"],
+                "efforts": m.get("efforts", []),
+                "effort_control": m.get("effort_control"),
+            }
+            for m in chat
+            if FABLE.fullmatch(m["id"])
+        ],
         "fable_runtime": [
             {"id": m["id"], "efforts": m.get("efforts", [])}
             for m in runtime
             if FABLE.fullmatch(m["id"])
         ],
-        "note": "Deep Think sends a Chat effort only to an Astra model whose live entry exposes max, and records it as requested, not confirmed. Successful text and model labels do not establish internal effort or model identity.",
+        "note": "Deep Think requests Chat max, with --strict-selection, only where the live model selector offers it, and records it as requested, not observed. Successful text and model labels do not establish internal effort or model identity.",
     }
     return catalog
+
+
+def _chat_max(catalog, model):
+    """Chat max counts only where the live model selector offers it."""
+    control = model.get("effort_control")
+    return (
+        catalog["chat"].get("live") is True
+        and "max" in model.get("efforts", [])
+        and isinstance(control, str)
+        and control.strip() not in {"", "unexposed"}
+    )
 
 
 def select_model(
@@ -177,13 +195,10 @@ def select_model(
             and m.get("available") is not False
             and (model_id is None or m["id"] == model_id)
         ] + [
-            # Chat qualifies only where the live catalog exposes a max control.
             ("chat", m)
             for m in chat
             if records._model_family(m["id"]) is not None
-            and "max" in m.get("efforts", [])
-            and isinstance(m.get("effort_control"), str)
-            and m["effort_control"].strip() not in {"", "unexposed"}
+            and _chat_max(catalog, m)
             and m.get("available") is not False
             and (model_id is None or m["id"] == model_id)
         ]
@@ -225,13 +240,15 @@ def select_model(
                 raise M365ResearchError(
                     "No unambiguous Fable route; select one exact advertised model ID."
                 )
+            fable = candidates[0]
+            offered = _chat_max(catalog, fable)
             return {
                 "host": "m365",
                 "backend": "chat",
-                "model": candidates[0]["id"],
-                "reasoning_effort": None,
+                "model": fable["id"],
+                "reasoning_effort": "max" if offered else None,
                 "context_tier": None,
-                "effort_control": "unexposed",
+                "effort_control": fable["effort_control"] if offered else "unexposed",
                 "catalog_source": catalog["source"],
                 "catalog_observed_at": catalog["observed_at"],
             }
@@ -758,7 +775,8 @@ def launch(*, root, project, request_id, authorized=False, client=None):
         if selected["backend"] == "chat":
             args = ["generate", "--backend", "chat", "-m", selected["model"]]
             if selected["reasoning_effort"]:
-                args += ["--effort", selected["reasoning_effort"]]
+                # The CLI rechecks the live selector and refuses rather than lowering it.
+                args += ["--effort", selected["reasoning_effort"], "--strict-selection"]
         else:
             args = [
                 "agent",

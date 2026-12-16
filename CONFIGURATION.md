@@ -145,12 +145,14 @@ no alias translation, lower-effort fallback, or invented context tier.
 
 `ensemble-ultra` is the M365 profile default: Fable for landscape/counterexample
 and Astra/max for construction/audit/repair/synthesis. `max-strict` uses
-Astra/max throughout. Fable Chat has `efforts: []`,
-`effort_control: "unexposed"`, and a null requested effort; explicit Chat
-`--effort` is rejected by the CLI. An Astra version offered on Chat qualifies
-only when its live Chat row lists `max` with an exposed `effort_control`;
-launch then passes `--effort max`, and the receipt keeps that effort as
-requested, not observed. Within one version the runtime route wins.
+Astra/max throughout. On Chat, only GPT-6.3 Astra and Fable take an effort,
+sent as the web client's thinking level. A Chat row qualifies for `max` only
+when the catalog's Chat section is live (`"live": true`, read from the
+account's model selector) and the row lists `max`. Launch then passes
+`--effort max --strict-selection`, and the receipt keeps that effort as
+requested, not observed. Otherwise Fable Chat sends no effort and records it
+as null, and an Astra version is not used on Chat. Within one version the
+runtime route wins.
 
 M365 operations require the original absolute `--root`. On Windows the
 dispatcher invokes the installed `launch.mjs` with Node so piped UTF-8 is

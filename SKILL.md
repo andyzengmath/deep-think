@@ -45,10 +45,11 @@ namespace without replacing native records or the proof graph.
 | `ensemble-ultra` (M365 default) | Fable for landscape/counterexample; Astra/max for construction, audit, repair, and synthesis. |
 
 `ensemble-ultra` is an orchestration profile, not a new provider effort.
-Fable uses runtime/max only when advertised; otherwise its Chat route has
-unexposed effort, recorded as null. Never label that route `max`.
-Astra uses Chat only for a version whose live Chat row exposes `max`; its
-receipt keeps that effort as requested, not observed.
+Fable prefers runtime/max when advertised. Fable and Astra use Chat `max`
+only where the live model selector offers it; launch rechecks it with
+`--strict-selection`, and the receipt keeps it as requested, not observed.
+Otherwise Fable Chat sends no effort, recorded as null; never label that
+route `max`.
 
 Discover with `deep_think.py m365 diagnose`, prepare one source-complete
 role, then explicitly `launch --authorize-m365`. Fresh counterexample/audit
