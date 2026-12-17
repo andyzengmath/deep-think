@@ -285,16 +285,17 @@ const SEL = {
   native: { host: "copilot-cli", model: "gpt-6.3-astra", reasoning_effort: "max", context_tier: "long_context" },
   m365: { host: "m365", backend: "chat", model: "gpt-6.3-astra", reasoning_effort: "max", effort_control: "thinking_level" }
 };
-const PREPARE_FILES = { native: ["request.json", "input.md", "packet.md", "sources/S0001.md"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.md"] };
+const PREPARE_FILES = { native: ["request.json", "input.md", "packet.md", "sources/S0001.txt"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.txt"] };
 const LAUNCH_FILES = { native: ["launch.json"], m365: ["intent.json", "attempt.json", "launch.json"] };
 const DELIVER_FILES = { native: ["answer.md", "handoff.json", "completion.json"], m365: ["answer.md", "delivery.json", "completion.json"] };
-const PREPARE_CMD = { native: "python deep_think.py prepare --root ROOT --project SLUG --action-id uniform-bound --input-revision 12 --role construction --source proof.md", m365: "python deep_think.py m365 prepare --root ROOT --project SLUG --catalog m365-catalog.json --action-id uniform-bound --input-revision 12 --role construction --source proof.md" };
+const PREPARE_CMD = { native: "python deep_think.py prepare --root ROOT --project SLUG --catalog host-catalog.json --action-id uniform-bound --input-revision 12 --role construction --prompt-file assignment.md --source proof.md", m365: "python deep_think.py m365 prepare --root ROOT --project SLUG --catalog m365-catalog.json --action-id uniform-bound --input-revision 12 --role construction --prompt-file assignment.md --source proof.md" };
+const REQ = "--root ROOT --project SLUG --request " + SHORT;
 const PREPARE_STEP = { at: "prepare", tone: "ok", title: "Freeze the evidence.", rule: "Sources go in whole: a summary can't stand in for a missing proof.", text: "Complete sources and visible history, hashed and sealed. Zero model calls.",
   cmd: PREPARE_CMD, files: PREPARE_FILES, state: { delivery: ["Prepared", ""] } };
 const DELIVER_STEP = {
   at: "deliver", tone: "ok", title: "Read that same run.", rule: "Requested and observed settings stay apart. Unknown stays null.",
   text: { native: "Archive the worker's full answer and its handoff, bound to the attached ID.", m365: "Archive the answer from the launch reply. No second model call." },
-  cmd: { native: "python deep_think.py complete --request " + SHORT + " --answer answer.md --handoff handoff.json", m365: "python deep_think.py m365 collect --request " + SHORT },
+  cmd: { native: "python deep_think.py complete " + REQ + " --answer-file answer.md --handoff-file handoff.json", m365: "python deep_think.py m365 collect " + REQ },
   files: DELIVER_FILES, state: { delivery: ["Delivered", "ok"], acceptance: ["Not assessed", "hold"] }
 };
 const SCENARIOS = [
@@ -306,17 +307,17 @@ const SCENARIOS = [
     PREPARE_STEP,
     { at: "run", tone: "ok", title: "One worker, one packet.", rule: { native: "Without a recorded ID, launch is unknown, never \"not started\".", m365: "The intent is written before the call, so a crash can't hide a dispatch." },
       text: { native: "Your host runs one Astra worker on packet.md: the only model call. Launch stays unknown until its ID is attached.", m365: "Launch records its intent before the call, then dispatches exactly once." },
-      cmd: { native: "host: run one gpt-6.3-astra worker (max, long context) on packet.md", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      cmd: { native: "host: run one gpt-6.3-astra worker (max, long context) on packet.md", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365" },
       files: { native: [], m365: ["intent.json", "attempt.json"] },
       state: { delivery: { native: ["Launch unknown", "warn"], m365: ["Dispatched", ""] } } },
     { at: "bind", tone: "ok", title: "Bind the real identity.", rule: "IDs come from the service, never from the model's own report.",
       text: { native: "Attach the agent ID the host actually returned.", m365: "Chat answers in the launch reply and exposes no task ID, so none is invented. A runtime run binds its task and message IDs." },
-      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "launch.json is written by the same launch" },
+      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id uniform-bound-r12", m365: "launch.json is written by the same launch" },
       files: { native: ["launch.json"], m365: ["launch.json"] }, state: { delivery: ["Launched", ""] } },
     DELIVER_STEP,
     { at: "check", tone: "info", title: "Delivered isn't accepted.", rule: "Only the proof check can accept a theorem.",
       text: { native: "The coordinator checks the argument and records the episode in the proof graph.", m365: "Record a local disposition, then check the argument in the proof graph." },
-      cmd: { native: "proof-search: append the episode, validate, commit, push", m365: "python deep_think.py m365 assess --request " + SHORT + " --assessment-file assessment.json" },
+      cmd: { native: "proof-search: append the episode, validate, commit, push", m365: "python deep_think.py m365 assess " + REQ + " --assessment-file assessment.json" },
       files: { native: ["research-graph.json"], m365: ["assessment.json", "research-graph.json"] },
       state: { coordinator: ["Continue", "ok"], acceptance: ["Pending proof check", "hold"] } }
   ] },
@@ -324,15 +325,15 @@ const SCENARIOS = [
     PREPARE_STEP,
     { at: "run", tone: "warn", title: "The receipt never arrives.", rule: "A timeout says nothing about whether the run started.",
       text: { native: "The worker started, but the caller lost the ID it returned.", m365: "The local call timed out. Did M365 answer?" },
-      cmd: { native: "host: run one gpt-6.3-astra worker on packet.md", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      cmd: { native: "host: run one gpt-6.3-astra worker on packet.md", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365" },
       files: { native: [], m365: ["intent.json", "attempt.json"] }, state: { delivery: ["Unknown", "warn"] } },
-    { at: "run", tone: "warn", title: "Don't launch again.", rule: "One pending request blocks new preparation in this project.",
-      text: "Unknown isn't safe to retry: a second call could duplicate paid work. New preparation is refused while this request is pending.",
+    { at: "run", tone: "warn", title: "Don't launch again.", rule: { native: "A pending request blocks this action and any non-independent one.", m365: "One pending request blocks new preparation in this project." },
+      text: { native: "Unknown isn't safe to retry: a second call could duplicate paid work. Preparing this action again is refused while the request is pending.", m365: "Unknown isn't safe to retry: a second call could duplicate paid work. New preparation is refused while this request is pending." },
       cmd: { native: "python deep_think.py status --root ROOT --project SLUG   # prepared_or_launch_unknown", m365: "python deep_think.py m365 status --root ROOT --project SLUG   # launch unknown" },
       files: { native: [], m365: [] }, state: { delivery: ["Unknown · guarded", "warn"] } },
     { at: "bind", tone: "ok", title: "Reconcile the original.", rule: "An ambiguous match stays unknown.",
       text: { native: "Find the one matching run in the host's history, then attach its ID. An ambiguous match stays unknown.", m365: "Bind operator evidence that names this exact request and packet." },
-      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 reconcile --request " + SHORT + " --evidence-file evidence.json --reason \"matched in M365 history\"" },
+      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 reconcile " + REQ + " --evidence-file evidence.json --reason \"matched in M365 history\"" },
       files: { native: ["launch.json"], m365: ["private/reconciliation.json", "launch.json"] }, state: { delivery: ["Launched", ""] } },
     DELIVER_STEP
   ] },
@@ -340,11 +341,11 @@ const SCENARIOS = [
     PREPARE_STEP,
     { at: "bind", tone: "ok", title: "The run starts normally.", rule: "Each launch is one authorized call.",
       text: { native: "One worker, attached by its real ID.", m365: "One authorized call, with its receipt." },
-      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365" },
       files: LAUNCH_FILES, state: { delivery: ["Launched", ""] } },
     { at: "deliver", tone: "fail", title: "The worker lost context.", rule: "Lost context blocks admission, whatever the answer says.",
       text: "Its delivery report says part of the packet fell out of context. That answer can't be admitted.",
-      cmd: { native: "python deep_think.py record-failure --request " + SHORT + " --outcome context_lost --reason \"lost part of S0001\" --evidence-file report.txt", m365: "python deep_think.py m365 collect --request " + SHORT },
+      cmd: { native: "python deep_think.py record-failure " + REQ + " --outcome context_lost --reason \"lost part of S0001\" --evidence-file report.txt", m365: "python deep_think.py m365 collect " + REQ },
       files: { native: ["failure-evidence.txt", "failure.json"], m365: ["failure.json"] },
       state: { delivery: ["Context lost", "fail"], acceptance: ["No verdict", ""] } },
     { at: "check", tone: "info", title: "A failed run, not a disproof.", rule: "An operational failure carries no mathematical verdict.",
@@ -355,12 +356,12 @@ const SCENARIOS = [
   { id: "audit", name: "Audit finds a gap", role: "audit", steps: [
     { at: "prepare", tone: "ok", title: "Freeze the candidate and its scopes.", rule: "Independent context excludes earlier assignments and favorable verdicts.",
       text: "A fresh audit gets the exact candidate, the full premises, and named scopes. Never an earlier verdict.",
-      cmd: { native: "python deep_think.py prepare ... --role audit --context-mode independent --source candidate.md --source lemmas.md", m365: "python deep_think.py m365 prepare ... --role audit --candidate-file candidate.md --scope SCOPE-1 --scope SCOPE-2 --context-mode independent" },
-      files: { native: ["request.json", "input.md", "packet.md", "sources/S0001.md", "sources/S0002.md"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.md", "sources/S0002.md"] },
+      cmd: { native: "python deep_think.py prepare ... --role audit --context-mode independent --context-note \"Fresh audit.\" --source candidate.md --source lemmas.md", m365: "python deep_think.py m365 prepare ... --role audit --source lemmas.md --candidate-file candidate.md --scope SCOPE-1 --scope SCOPE-2 --context-mode independent --context-note \"Fresh audit.\"" },
+      files: { native: ["request.json", "input.md", "packet.md", "sources/S0001.txt", "sources/S0002.txt"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.txt", "sources/S0002.txt"] },
       state: { delivery: ["Prepared", ""] } },
     { at: "bind", tone: "ok", title: "A fresh worker, not the constructor.", rule: "A follow-up to the constructor is self-review, not an audit.",
       text: "An independent reviewer reads the frozen candidate cold.",
-      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id audit-uniform-bound-r12", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id audit-uniform-bound-r12", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365" },
       files: LAUNCH_FILES, state: { delivery: ["Launched", ""] } },
     { at: "deliver", tone: "ok", title: "Every scope gets a grade.", rule: "Findings override clean grades. A gap doesn't disprove the theorem.",
       text: "SCOPE-1: no defects. SCOPE-2: the uniform-limit step has a gap.",
@@ -368,7 +369,7 @@ const SCENARIOS = [
       state: { delivery: ["Delivered", "ok"], review: ["1 gap · SCOPE-2", "warn"], acceptance: ["Not assessed", "hold"] } },
     { at: "check", tone: "warn", title: "Name the repair.", rule: "A changed proof can't inherit a clean review.",
       text: "The coordinator records a named repair obligation. The changed proof will need a fresh audit.",
-      cmd: { native: "proof-search: dispute the claim and record the obligation", m365: "python deep_think.py m365 assess --request " + SHORT + " --assessment-file assessment.json" },
+      cmd: { native: "proof-search: dispute the claim and record the obligation", m365: "python deep_think.py m365 assess " + REQ + " --assessment-file assessment.json" },
       files: { native: ["research-graph.json"], m365: ["assessment.json", "research-graph.json"] },
       state: { coordinator: ["Repair", "warn"], acceptance: ["Blocked by the gap", "fail"] } }
   ] }
@@ -383,6 +384,8 @@ function snippet(name, backend, scenario) {
   const action = audit ? "audit-uniform-bound" : "uniform-bound";
   const sources = audit ? ["S0001", "S0002"] : ["S0001"];
   const agent = audit ? "audit-uniform-bound-r12" : "uniform-bound-r12";
+  const candidate = "candidate.md, frozen byte for byte\nsha256 9a0f2b61…";
+  const premises = "lemmas.md: the full premises, frozen\nsha256 c47b0e19…";
   switch (name) {
     case "request.json": return J(Object.assign(
       { format: backend === "native" ? "deep-think-native-v1" : "deep-think-m365-v1", request_id: RID, action_id: action, input_revision: 12 },
@@ -394,11 +397,11 @@ function snippet(name, backend, scenario) {
       ? "# Assignment\nAudit the candidate proof of the uniform bound.\nScopes: SCOPE-1 compactness use, SCOPE-2 uniform limit.\nGrade each scope: no_defects, defects, or inconclusive."
       : "# Assignment\nBound the oscillation uniformly in time.\nScope: λ in (0, 1), the same witness as the compactness lemma.\nStop when: proved, refuted, or the gap is named.";
     case "packet.md": return "[worker instructions: you are not a proof oracle]\n[" + sources.join(", ") + ": complete source bodies, sha256-bound]\n[visible history since the last checkpoint, in full]\n[the active task, last]\n[required: ## Delivery report with one JSON block]";
-    case "wire.md": return "The exact bytes M365 receives: packet.md plus the\ndelivery-report contract, sent with --verbatim-stdin\nso whitespace and line endings can't change.";
-    case "sources/S0001.md": return audit ? "candidate.md, frozen byte for byte\nsha256 9a0f2b61…" : "proof.md, frozen byte for byte\nsha256 52d1e8a3…";
-    case "sources/S0002.md": return "lemmas.md: the full premises, frozen\nsha256 c47b0e19…";
+    case "wire.md": return "The exact bytes M365 receives: one dispatch-metadata\nline (request ID, packet sha256), then packet.md,\nsent with --verbatim-stdin so whitespace and line\nendings can't change.";
+    case "sources/S0001.txt": return !audit ? "proof.md, frozen byte for byte\nsha256 52d1e8a3…" : backend === "m365" ? premises : candidate;
+    case "sources/S0002.txt": return backend === "m365" ? candidate : premises;
     case "intent.json": return J({ request_id: RID, local_invocation_id: "c8d2f6a1-…", authorized_calls: 1, wire_sha256: "b1c07d9e…",
-      args: ["generate", "--backend", "chat", "-m", "gpt-6.3-astra", "--effort", "max", "--strict-selection", "--stdin", "--verbatim-stdin", "-o", "json"] });
+      args: ["generate", "--backend", "chat", "-m", "gpt-6.3-astra", "--effort", "max", "--strict-selection", "--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"] });
     case "attempt.json": return J(scenario.id === "lost"
       ? { request_id: RID, local_outcome: "timeout", exit_code: null }
       : { request_id: RID, local_outcome: "returned", exit_code: 0 });
@@ -412,9 +415,11 @@ function snippet(name, backend, scenario) {
     case "answer.md": return audit
       ? "# Deep Think Result\nA review, not an accepted theorem.\n\nSCOPE-1 (no defects): compactness applies as stated.\nSCOPE-2 (defects): the limit is taken before uniformity\nis shown. Location: step 4.\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }"
       : "# Deep Think Result\nA candidate, not an accepted theorem.\n\nClaim: sup over t of osc u(t) is at most C(λ).\nProof: ...\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }";
-    case "handoff.json": return J({ request_id: RID, delivery_status: "completed", read_complete: true, context_loss: false, observed_model: null, observed_effort: null });
+    case "handoff.json": return J({ request_id: RID, packet_sha256: "3e9a41c0…", agent_id: agent, delivery_status: "completed", read_complete: true, context_loss: false, observed_model: null, observed_effort: null });
     case "delivery.json": return J(Object.assign({ request_id: RID, packet_sha256: "3e9a41c0…", read_complete: true, context_loss: false, source_ids: sources },
-      audit ? { review: { candidate_sha256: "9a0f2b61…", scopes: [{ id: "SCOPE-1", grade: "no_defects" }, { id: "SCOPE-2", grade: "defects" }], gaps: [{ scope_id: "SCOPE-2", location: "step 4", issue: "limit taken before uniformity" }] } } : {}));
+      audit ? { review: { candidate_sha256: "9a0f2b61…",
+        scopes: [{ id: "SCOPE-1", grade: "no_defects", summary: "compactness applies as stated" }, { id: "SCOPE-2", grade: "defects", summary: "limit taken before uniformity" }],
+        critical_errors: [], gaps: [{ scope_id: "SCOPE-2", location: "step 4", issue: "limit taken before uniformity" }] } } : {}));
     case "completion.json": return backend === "native"
       ? J({ request_id: RID, agent_id: agent, status: "delivered", mathematical_acceptance: "not_assessed",
           observed_model: null, observed_effort: null, usage: null, context_evidence: "worker/operator attestation; not independent runtime telemetry" })
@@ -431,7 +436,7 @@ function snippet(name, backend, scenario) {
     default: return "";
   }
 }
-const NOTES = { "request.json": "sealed", "input.md": "full input", "packet.md": "sha256 3e9a…", "wire.md": "exact bytes", "sources/S0001.md": "frozen", "sources/S0002.md": "frozen",
+const NOTES = { "request.json": "sealed", "input.md": "full input", "packet.md": "sha256 3e9a…", "wire.md": "exact bytes", "sources/S0001.txt": "frozen", "sources/S0002.txt": "frozen",
   "intent.json": "before the call", "attempt.json": "local outcome", "launch.json": "identity", "private/reconciliation.json": "evidence", "answer.md": "full answer", "handoff.json": "worker report",
   "delivery.json": "report", "completion.json": "receipt", "failure.json": "receipt", "failure-evidence.txt": "evidence", "assessment.json": "disposition", "research-graph.json": "proof graph" };
 
@@ -506,7 +511,7 @@ function renderCycle() {
     const b = document.createElement("button");
     b.className = "file" + (f.step === step ? " new" : "") + (f.name === "research-graph.json" ? " outside" : "");
     b.setAttribute("aria-pressed", String(f.name === chosenFile));
-    const label = f.name === "research-graph.json" ? "../../research-graph.json" : f.name;
+    const label = f.name === "research-graph.json" ? "../../../research-graph.json" : f.name;
     b.innerHTML = `<span class="ico"></span><span class="nm">${label}</span><span class="note">${f.step === step ? "new · " : ""}${NOTES[f.name] || ""}</span>`;
     b.addEventListener("click", () => {
       chosenFile = f.name; renderSnippet();
@@ -555,7 +560,8 @@ $("play").addEventListener("click", () => {
 $("prev").addEventListener("click", () => advance(-1));
 $("next").addEventListener("click", () => advance(1));
 document.addEventListener("keydown", e => {
-  if (e.target.closest && e.target.closest("select, textarea, input")) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest && e.target.closest("select, textarea, input, #picker")) return;
   const last = SCENARIOS[scenarioIndex].steps.length - 1;
   if (e.key === "ArrowRight" && step < last) advance(1);
   if (e.key === "ArrowLeft" && step > 0) advance(-1);
@@ -757,8 +763,8 @@ function renderM365Result() {
   const route = w.backend === "cowork" ? "agent runtime" : "Copilot Chat";
   const effort = w.effort ? `effort ${w.effort}` : "no effort sent";
   const args = w.backend === "cowork"
-    ? `agent run --backend cowork -m ${w.id} --effort max --strict-selection --background --stdin --verbatim-stdin`
-    : `generate --backend chat -m ${w.id}${w.effort ? " --effort max --strict-selection" : ""} --stdin --verbatim-stdin`;
+    ? `agent run --backend cowork -m ${w.id} --effort max --strict-selection --background --stdin --verbatim-stdin -o json --agent-mode`
+    : `generate --backend chat -m ${w.id}${w.effort ? " --effort max --strict-selection" : ""} --stdin --verbatim-stdin -o json --agent-mode`;
   box.innerHTML = `<div class="label">${roleLine} · M365 runs</div><div class="big">${NICE[w.id]}</div>
     <div class="sub">${route} · ${effort} · ${w.control}</div>
     <ul class="trail">${trail}</ul>
