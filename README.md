@@ -52,7 +52,8 @@ context, and an audit that finds a gap. Select any record to read it. Its
 [model picker](https://andyzengmath.github.io/deep-think/#picker) mirrors the
 selection rules in `native_research.py` and `m365_research.py`: change a
 catalog and see what runs, and why. The explorer is one file,
-[docs/index.html](docs/index.html), and works offline.
+[docs/index.html](docs/index.html), and works offline; online, it loads its
+typefaces from Google Fonts.
 
 ## Choose a mode
 
@@ -176,8 +177,9 @@ A continuation keeps API context. It isn't an independent audit.
 ## Development
 
 The [figures](figures/) are editable SVGs. The detailed Mermaid flows live
-alongside them. The [interactive explorer](docs/index.html) is one
-self-contained HTML file; GitHub Pages serves it from `docs/`.
+alongside them. The [interactive explorer](docs/index.html) is one HTML
+file with no build step (only its typefaces come from Google Fonts); GitHub
+Pages serves it from `docs/`.
 
 Run the native/M365 recorder tests with the standard library and fake clients;
 no paid models are called:
