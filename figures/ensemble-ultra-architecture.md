@@ -6,9 +6,11 @@ is landscape -> construction -> counterexample -> audit -> synthesis;
 not every action needs every role. Each invocation is separately authorized,
 not part of an automatic ensemble vote or parallel model swarm.
 
-Fable Chat effort is unexposed, not max or ultra. A named repair requires a
-new frozen candidate and fresh scrutiny of its changed dependency closure.
-Repeated repairs of the same obligation recommend replanning.
+Fable runs at max on the runtime, or on Chat where the live model selector
+offers it; otherwise its Chat effort is unknown, never max or ultra. A named
+repair requires a new frozen candidate and fresh scrutiny of its changed
+dependency closure. Repeated repairs of the same obligation recommend
+replanning.
 
 ```mermaid
 ---
@@ -22,8 +24,8 @@ config:
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One bounded role; complete sources and budget"]:::control
     role{"Selected role?"}:::control
-    fable["FABLE<br/>Landscape / counterexample<br/>Runtime max if advertised; else Chat effort UNKNOWN"]:::fable
-    astra["ASTRA 6.2 BEFORE 6 / MAX<br/>Construction / audit / repair / synthesis"]:::astra
+    fable["FABLE<br/>Landscape / counterexample<br/>Runtime max, else live Chat max; else effort UNKNOWN"]:::fable
+    astra["ASTRA 6.3, THEN 6.2, THEN 6 / MAX<br/>Construction / audit / repair / synthesis"]:::astra
     invoke["ONE SOURCE-BOUND M365 REQUEST<br/>prepare, authorize launch, collect original message<br/>Reviews: fresh context + candidate hash + scopes"]:::record
     delivery{"Admit delivery?<br/>Context retained?"}:::guard
     unresolved["PRESERVE + RECONCILE<br/>No blind retry or backend fallback"]:::guard

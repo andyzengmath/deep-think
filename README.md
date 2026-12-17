@@ -4,7 +4,7 @@
 hard proof step, counterexample search, or audit. Come back to the exact
 sources, the original result, and what's still open.
 
-[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Research protocol](references/research-protocol.md)
+[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Research protocol](references/research-protocol.md)
 
 ![Keep the thread. An example research record connects candidate r12 to a fresh audit and an open gap that becomes the next session's starting point.](figures/research-ledger.svg)
 
@@ -44,19 +44,56 @@ not a theorem: the argument still needs to be checked.
 
 ## Choose a mode
 
-| Mode | Use it when | Execution policy |
+| Mode | Use it when | Models |
 | --- | --- | --- |
-| [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Advertised Astra 6.2 before 6; ultra before max within that model. |
+| [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort. |
 | [M365 ensemble-ultra](#m365-ensemble-ultra) | You want complementary model roles and have authorized M365. | Fable explores and challenges; Astra/max constructs, audits, repairs, and synthesizes. |
-| [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Advertised Astra 6.2 before 6 at max for every role. |
-| [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | Explicit historical configuration; never an automatic fallback. |
+| [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Astra/max for every role. |
+| [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | The project's recorded deployment; never an automatic fallback. |
 
 M365 requires an installed, authenticated
 [m365-copilot-api](https://github.com/andyzengmath/m365-copilot-api) and Node.
 `ensemble-ultra` is the M365 profile default, not a provider effort level.
-Fable uses runtime/max only if advertised; otherwise Chat effort is unknown.
 Each M365 call needs authorization; installing the skill does not authorize
 spending or sending sources.
+
+## Models
+
+Native and M365 runs check which models are on offer before every call and
+record exactly what they requested. Astra roles take the newest Astra first,
+then the highest effort it offers. No role switches model family or requests
+a lower effort to fill a gap.
+
+| Mode | Astra, in order | Effort | Other models |
+| --- | --- | --- | --- |
+| Native | GPT-6.3 Astra, then 6.2, then 6 | `ultra`, else `max`; long context when offered | None |
+| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for `ensemble-ultra` exploration and counterexamples, at `max` where offered |
+| Legacy API | The project's deployment, `gpt-6-astra` by default | `max` in `pro` mode | After retryable failures: a backup GPT-6 resource, then `gpt-5.6-sol` and `gpt-5.4-pro` |
+
+- **No quiet downgrades.** An older Astra runs only when no newer one is
+  offered at the required effort. A refused launch isn't retried on another
+  model. To choose a version yourself, pass its exact ID with `--model`.
+- **Your host decides what native mode can use.** Deep Think selects from
+  the catalog your host advertises now. In December 2026, GitHub Copilot CLI
+  advertised GPT-6.3 Astra at `max` with long context. See
+  [recognized IDs](CONFIGURATION.md#capability-selection) and
+  [host notes](references/native-hosts.md).
+- **M365 checks your account live.** GPT-6.3 Astra runs on Copilot Chat,
+  where `max` is a thinking level; GPT-6.2 Astra runs on the agent runtime,
+  which wins when both offer the same version. Fable also takes Chat `max`.
+  Deep Think requests Chat `max` only when `models --live` shows that your
+  account's model selector offers it, and launch rechecks with
+  `--strict-selection`. Chat doesn't report the effort it used, so receipts
+  record `max` as requested. An older m365-copilot-api without Chat thinking
+  levels keeps Astra roles on the agent runtime and sends Fable Chat no
+  effort. An account whose selector doesn't offer Fable gets no Fable role:
+  there its Chat tone answered as another model, so `ensemble-ultra` refuses
+  those roles, and `max-strict` runs Astra throughout. A Chat launch also
+  refuses while an inherited `M365_*` variable would change its scenario,
+  transport or proxy, until you accept it with `--accept-chat-env`.
+- **Legacy keeps its history.** The API runner resumes existing
+  investigations with their recorded deployment and is never chosen
+  automatically. See [legacy configuration](references/legacy-azure-configuration.md).
 
 ## Thinking architectures
 
@@ -82,7 +119,7 @@ votes, and each action uses its own frozen packet and authorization.
 
 ### M365 max-strict
 
-[![Max-strict: freeze one role and its evidence, use advertised Astra/max, then collect the original message and check review scope coverage.](figures/max-strict-architecture.svg)](figures/max-strict-architecture.svg)
+[![Max-strict: freeze one role and its evidence, use advertised Astra/max, then collect the original result and check review scope coverage.](figures/max-strict-architecture.svg)](figures/max-strict-architecture.svg)
 
 The model policy is the same across roles. A fresh, version-bound review
 is independent of the construction session, not necessarily a different model.

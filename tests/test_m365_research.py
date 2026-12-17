@@ -1,10 +1,12 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -17,22 +19,37 @@ else:
     m365 = None
 
 
-def catalog(runtime=None):
+FABLE_CHAT = {
+    "id": "claude-fable",
+    "window": 640000,
+    "credits": True,
+    "allowance": None,
+    "efforts": [],
+    "effort_control": "unexposed",
+}
+ASTRA_63_CHAT = {
+    "id": "gpt-6.3-astra",
+    "window": 272000,
+    "credits": True,
+    "allowance": None,
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
+    "effort_control": "thinking_level",
+}
+FABLE_MAX_CHAT = {
+    **FABLE_CHAT,
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
+    "effort_control": "thinking_level",
+}
+
+
+def catalog(runtime=None, chat=None, chat_live=True):
+    chat_section = {"models": chat if chat is not None else [FABLE_CHAT]}
+    if chat_live is not None:
+        chat_section["live"] = chat_live
     return {
         "observed_at": "2026-12-07T05:00:00+00:00",
         "source": "m365-copilot-api models --live -o json",
-        "chat": {
-            "models": [
-                {
-                    "id": "claude-fable",
-                    "window": 640000,
-                    "credits": True,
-                    "allowance": None,
-                    "efforts": [],
-                    "effort_control": "unexposed",
-                }
-            ]
-        },
+        "chat": chat_section,
         "runtime": {
             "live": True,
             "models": runtime
@@ -61,6 +78,7 @@ class Client:
         cleanup_response=None,
         finish_reason="stop",
         on_models=None,
+        launch_error=None,
     ):
         self.request = request
         self.lost = lost
@@ -69,6 +87,7 @@ class Client:
         self.cleanup_response = cleanup_response
         self.finish_reason = finish_reason
         self.on_models = on_models
+        self.launch_error = launch_error
         self.catalog = catalog()
         self.usage = {
             "commands": [
@@ -104,6 +123,13 @@ class Client:
     def call(self, args, *, input_data=None):
         self.calls.append((list(args), input_data))
         returncode = 0
+        if self.launch_error and (
+            args[0] == "generate" or args[:2] == ["agent", "run"]
+        ):
+            code, error = self.launch_error
+            return subprocess.CompletedProcess(
+                args, code, b"", json.dumps(error).encode("utf-8")
+            )
         if args[0] == "--usage":
             value = self.usage
         elif args[0] == "models":
@@ -126,7 +152,7 @@ class Client:
         elif args[0] == "generate":
             value = {
                 "backend": "chat",
-                "model": "claude-fable",
+                "model": args[args.index("-m") + 1],
                 "text": self.delivery(),
                 "finish_reason": self.finish_reason,
                 "usage": {"prompt_tokens": 200, "completion_tokens": 50},
@@ -168,6 +194,12 @@ class Client:
 class M365Tests(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(m365, "The opt-in M365 backend is not implemented.")
+        # A developer's own M365_* settings mustn't decide these tests.
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in m365.CHAT_ROUTING_ENV:
+            os.environ.pop(name, None)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -258,6 +290,191 @@ class M365Tests(unittest.TestCase):
                 "model"
             ],
             "fable-5.2",
+        )
+
+    def test_astra_roles_prefer_63_and_fall_back_only_when_it_is_unavailable(self):
+        runtime = [
+            {"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]},
+            {"id": "gpt-6.3-astra", "efforts": ["xhigh", "max"]},
+        ]
+        for profile, role in (
+            ("max-strict", "landscape"),
+            ("ensemble-ultra", "construction"),
+            ("ensemble-ultra", "audit"),
+        ):
+            with self.subTest(profile=profile, role=role):
+                self.assertEqual(
+                    m365.select_model(catalog(runtime), profile=profile, role=role)[
+                        "model"
+                    ],
+                    "gpt-6.3-astra",
+                )
+        runtime[1]["available"] = False
+        self.assertEqual(
+            m365.select_model(catalog(runtime), profile="max-strict", role="audit")[
+                "model"
+            ],
+            "gpt-6.2-astra",
+        )
+
+    def test_chat_astra_needs_an_advertised_max_control_and_cowork_wins_a_tie(self):
+        runtime = [{"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]}]
+        chat = [FABLE_CHAT, ASTRA_63_CHAT]
+        selected = m365.select_model(
+            catalog(runtime, chat), profile="max-strict", role="audit"
+        )
+        self.assertEqual(
+            (
+                selected["backend"],
+                selected["model"],
+                selected["reasoning_effort"],
+                selected["effort_control"],
+            ),
+            ("chat", "gpt-6.3-astra", "max", "thinking_level"),
+        )
+        for hidden in (
+            {**ASTRA_63_CHAT, "efforts": [], "effort_control": "unexposed"},
+            {**ASTRA_63_CHAT, "effort_control": "unexposed"},
+            {**ASTRA_63_CHAT, "effort_control": "not_offered"},
+            {**ASTRA_63_CHAT, "offered": False},
+            {**ASTRA_63_CHAT, "efforts": ["low", "xhigh"]},
+            {**ASTRA_63_CHAT, "available": False},
+        ):
+            with self.subTest(hidden=hidden):
+                self.assertEqual(
+                    m365.select_model(
+                        catalog(runtime, [FABLE_CHAT, hidden]),
+                        profile="max-strict",
+                        role="audit",
+                    )["model"],
+                    "gpt-6.2-astra",
+                )
+        for chat_live in (False, None):
+            with self.subTest(chat_live=chat_live):
+                self.assertEqual(
+                    m365.select_model(
+                        catalog(runtime, chat, chat_live=chat_live),
+                        profile="max-strict",
+                        role="audit",
+                    )["model"],
+                    "gpt-6.2-astra",
+                )
+        both = catalog(runtime + [{"id": "gpt-6.3-astra", "efforts": ["max"]}], chat)
+        self.assertEqual(
+            m365.select_model(both, profile="ensemble-ultra", role="repair")["backend"],
+            "cowork",
+        )
+        advisory = m365.select_model(
+            catalog(runtime, chat), profile="ensemble-ultra", role="landscape"
+        )
+        self.assertEqual(
+            (advisory["model"], advisory["reasoning_effort"]), ("claude-fable", None)
+        )
+
+    def test_fable_chat_requests_max_only_when_the_live_selector_offers_it(self):
+        fable_max = catalog(chat=[FABLE_MAX_CHAT])
+        offered = m365.select_model(
+            fable_max, profile="ensemble-ultra", role="counterexample"
+        )
+        self.assertEqual(
+            (
+                offered["backend"],
+                offered["model"],
+                offered["reasoning_effort"],
+                offered["effort_control"],
+            ),
+            ("chat", "claude-fable", "max", "thinking_level"),
+        )
+        for chat_live in (False, None):
+            with self.subTest(chat_live=chat_live):
+                unverified = m365.select_model(
+                    catalog(chat=[FABLE_MAX_CHAT], chat_live=chat_live),
+                    profile="ensemble-ultra",
+                    role="counterexample",
+                )
+                # No effort is requested, and the catalog's control is kept as it says.
+                self.assertEqual(
+                    (unverified["reasoning_effort"], unverified["effort_control"]),
+                    (None, "thinking_level"),
+                )
+        below_max = {
+            **FABLE_MAX_CHAT,
+            "efforts": ["low", "medium", "high"],
+            "offered": True,
+        }
+        default_level = m365.select_model(
+            catalog(chat=[below_max]), profile="ensemble-ultra", role="counterexample"
+        )
+        self.assertEqual(
+            (default_level["reasoning_effort"], default_level["effort_control"]),
+            (None, "thinking_level"),
+        )
+        first = self.prepare(catalog=fable_max, role="landscape")
+        client = Client(first)
+        client.catalog = fable_max
+        result, client = self.deliver(first, client)
+        args = client.dispatches[0][0]
+        self.assertEqual(args[args.index("--effort") + 1], "max")
+        self.assertIn("--strict-selection", args)
+        self.assertEqual(result["status"], "delivered")
+        self.assertIsNone(result["observed_effort"])
+
+    def test_fable_chat_refuses_where_the_live_selector_does_not_offer_fable(self):
+        absent = {**FABLE_CHAT, "effort_control": "not_offered", "offered": False}
+        with self.assertRaisesRegex(m365.M365ResearchError, "doesn't offer Fable"):
+            m365.select_model(
+                catalog(chat=[absent]), profile="ensemble-ultra", role="landscape"
+            )
+        # Without a live selector nothing says so, and the route stays as it was.
+        unverified = m365.select_model(
+            catalog(chat=[absent], chat_live=False),
+            profile="ensemble-ultra",
+            role="landscape",
+        )
+        self.assertEqual(
+            (unverified["model"], unverified["reasoning_effort"]),
+            ("claude-fable", None),
+        )
+        runtime = [
+            {"id": "gpt-6.2-astra", "efforts": ["max"]},
+            {"id": "fable-5.2", "efforts": ["max"]},
+        ]
+        self.assertEqual(
+            m365.select_model(
+                catalog(runtime, [absent]), profile="ensemble-ultra", role="landscape"
+            )["model"],
+            "fable-5.2",
+        )
+
+    def test_fable_offer_gone_by_launch_stops_before_intent(self):
+        fable_max = catalog(chat=[{**FABLE_MAX_CHAT, "offered": True}])
+        first = self.prepare(catalog=fable_max, role="landscape")
+        client = Client(first)
+        client.catalog = catalog(
+            chat=[{**FABLE_CHAT, "effort_control": "not_offered", "offered": False}]
+        )
+        with self.assertRaisesRegex(m365.M365ResearchError, "doesn't offer Fable"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+
+    def test_an_unreadable_selector_does_not_settle_on_an_older_astra(self):
+        runtime = [{"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]}]
+        unread = {**ASTRA_63_CHAT, "efforts": [], "effort_control": "unverified"}
+        unreadable = catalog(runtime, [FABLE_CHAT, unread], chat_live=False)
+        with self.assertRaisesRegex(m365.M365ResearchError, "couldn't be read"):
+            m365.select_model(unreadable, profile="max-strict", role="audit")
+        pinned = m365.select_model(
+            unreadable, profile="max-strict", role="audit", model_id="gpt-6.2-astra"
+        )
+        self.assertEqual(
+            (pinned["backend"], pinned["model"]), ("cowork", "gpt-6.2-astra")
         )
 
     def test_missing_live_catalog_and_lower_astra_effort_fail_closed(self):
@@ -400,6 +617,218 @@ class M365Tests(unittest.TestCase):
         self.assertIsNone(result["usage"]["credits"])
         self.assertEqual(result["usage"]["input_tokens"], 200)
         self.assertEqual(len(client.dispatches), 1)
+
+    def test_chat_astra_round_trip_requests_max_without_claiming_it_was_observed(self):
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        first = self.prepare(catalog=astra_chat, profile="max-strict")
+        client = Client(first)
+        client.catalog = astra_chat
+        result, client = self.deliver(first, client)
+        args = client.dispatches[0][0]
+        self.assertEqual(args[:3], ["generate", "--backend", "chat"])
+        self.assertEqual(args[args.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(args[args.index("--effort") + 1], "max")
+        self.assertIn("--strict-selection", args)
+        self.assertEqual(result["status"], "delivered")
+        self.assertEqual(result["requested"]["reasoning_effort"], "max")
+        self.assertIsNone(result["observed_effort"])
+
+    def test_cli_refusing_chat_effort_is_recorded_as_not_started(self):
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        for code in ("strict_selection_failed", "effort_control_unavailable"):
+            with self.subTest(code=code):
+                project = "refused-" + code.split("_")[0]
+                first = self.prepare(
+                    catalog=astra_chat, profile="max-strict", project=project
+                )
+                refusal = {"code": code, "exit_code": 2}
+                client = Client(first, launch_error=(2, refusal))
+                client.catalog = astra_chat
+                result = m365.launch(
+                    root=self.root,
+                    project=project,
+                    request_id=first["request_id"],
+                    authorized=True,
+                    client=client,
+                )
+                self.assertEqual(result["status"], "not_started")
+                self.assertIsNone(result["mathematical_verdict"])
+                self.assertEqual(len(client.dispatches), 1)
+
+    def test_a_server_error_with_a_refusal_code_stays_unknown(self):
+        # The CLI exits 2 for an HTTP 400 too, after the packet went out; its error has a status.
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        first = self.prepare(catalog=astra_chat, profile="max-strict")
+        refusal = {"code": "strict_selection_failed", "exit_code": 2, "status": 400}
+        client = Client(first, launch_error=(2, refusal))
+        client.catalog = astra_chat
+        with self.assertRaisesRegex(m365.M365ResearchError, "remains unknown"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertTrue((Path(first["request_dir"]) / "intent.json").exists())
+        self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
+
+    def test_effort_control_unavailable_is_no_refusal_on_the_runtime(self):
+        first = self.prepare()
+        refusal = {"code": "effort_control_unavailable", "exit_code": 2}
+        client = Client(first, launch_error=(2, refusal))
+        with self.assertRaisesRegex(m365.M365ResearchError, "remains unknown"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
+
+    def launch_chat(self, project):
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        first = self.prepare(catalog=astra_chat, profile="max-strict", project=project)
+        client = Client(first)
+        client.catalog = astra_chat
+
+        def launch(**options):
+            return m365.launch(
+                root=self.root,
+                project=project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+                **options,
+            )
+
+        return first, client, launch
+
+    def test_chat_launch_refuses_inherited_routing_until_each_is_accepted(self):
+        first, client, launch = self.launch_chat("routed")
+        os.environ["M365_SCENARIO"] = "OfficeWebIncludedCopilot"
+        os.environ["M365_COPILOT_API_PROXY"] = "http://user:secret@127.0.0.1:4143/v1"
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "M365_COPILOT_API_PROXY, M365_SCENARIO"
+        ):
+            launch()
+        with self.assertRaisesRegex(m365.M365ResearchError, "M365_SCENARIO"):
+            launch(accept_chat_env=["M365_COPILOT_API_PROXY"])
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+        self.assertEqual(
+            launch(accept_chat_env=["M365_SCENARIO", "M365_COPILOT_API_PROXY"])[
+                "status"
+            ],
+            "launched",
+        )
+        intent = json.loads(
+            (Path(first["request_dir"]) / "intent.json").read_text("utf-8")
+        )
+        # Accepted values go on record, a proxy URL without its credentials.
+        self.assertEqual(
+            intent["chat_env"],
+            {
+                "M365_SCENARIO": "OfficeWebIncludedCopilot",
+                "M365_COPILOT_API_PROXY": "http://127.0.0.1:4143/v1",
+            },
+        )
+
+    def test_chat_routing_defaults_and_runtime_launches_need_no_acceptance(self):
+        os.environ["M365_TRANSPORT"] = "ChatHub"
+        os.environ["M365_WORK_IQ"] = "0"
+        first, _, launch = self.launch_chat("defaults")
+        self.assertEqual(launch()["status"], "launched")
+        intent = json.loads(
+            (Path(first["request_dir"]) / "intent.json").read_text("utf-8")
+        )
+        self.assertEqual(intent["chat_env"], {})
+        os.environ["M365_SCENARIO"] = "OfficeWebIncludedCopilot"
+        runtime = self.prepare(project="runtime-route")
+        self.assertEqual(
+            m365.launch(
+                root=self.root,
+                project="runtime-route",
+                request_id=runtime["request_id"],
+                authorized=True,
+                client=Client(runtime),
+            )["status"],
+            "launched",
+        )
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "Unknown --accept-chat-env name: PATH"
+        ):
+            m365._chat_env(["PATH"])
+        args = m365._parser().parse_args(
+            [
+                "launch",
+                "--root",
+                "r",
+                "--project",
+                "p",
+                "--request",
+                "x",
+                "--accept-chat-env",
+                "M365_SCENARIO",
+            ]
+        )
+        self.assertEqual(args.accept_chat_env, ["M365_SCENARIO"])
+
+    def test_an_empty_routing_variable_counts_as_set_where_the_cli_reads_it_so(self):
+        first, client, launch = self.launch_chat("empty")
+        os.environ["M365_TURN_CHUNK_BYTES"] = ""
+        with self.assertRaisesRegex(m365.M365ResearchError, "M365_TURN_CHUNK_BYTES"):
+            launch()
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+        del os.environ["M365_TURN_CHUNK_BYTES"]
+        # An empty transport is Chathub, and the CLI trims an empty proxy URL away.
+        os.environ["M365_TRANSPORT"] = ""
+        os.environ["M365_COPILOT_API_PROXY"] = "  "
+        os.environ["M365_WORK_IQ"] = ""
+        self.assertEqual(m365._chat_env(["M365_WORK_IQ"]), {"M365_WORK_IQ": ""})
+
+    def test_a_proxy_url_is_recorded_without_credentials_or_refused(self):
+        os.environ["M365_COPILOT_API_PROXY"] = (
+            "https://user:secret@proxy.example:4143/v1?key=abc#x"
+        )
+        self.assertEqual(
+            m365._chat_env(["M365_COPILOT_API_PROXY"]),
+            {"M365_COPILOT_API_PROXY": "https://proxy.example:4143/v1"},
+        )
+        for bad in ("user:secret@127.0.0.1:4143/v1", "http://[::1:4143/v1"):
+            with self.subTest(bad=bad):
+                os.environ["M365_COPILOT_API_PROXY"] = bad
+                with self.assertRaisesRegex(
+                    m365.M365ResearchError, "M365_COPILOT_API_PROXY"
+                ):
+                    m365._chat_env(["M365_COPILOT_API_PROXY"])
+
+    def test_a_chat_packet_past_one_turn_is_refused_before_dispatch(self):
+        short = {**ASTRA_63_CHAT, "one_turn_chars": 200}
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "reads 200 in one Chat turn"
+        ):
+            self.prepare(
+                catalog=catalog(chat=[FABLE_CHAT, short]), profile="max-strict"
+            )
+        roomy = catalog(
+            chat=[FABLE_CHAT, {**ASTRA_63_CHAT, "one_turn_chars": 2_600_000}]
+        )
+        first = self.prepare(catalog=roomy, profile="max-strict")
+        client = Client(first)
+        client.catalog = catalog(chat=[FABLE_CHAT, short])
+        with self.assertRaisesRegex(m365.M365ResearchError, "one Chat turn"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
 
     def test_missing_verbatim_capability_blocks_dispatch_before_intent(self):
         first = self.prepare()

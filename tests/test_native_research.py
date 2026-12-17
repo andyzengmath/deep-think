@@ -66,6 +66,20 @@ class ModelSelectionTests(unittest.TestCase):
         models[1]["available"] = False
         self.assertEqual(native.select_model(catalog(models))["model"], "gpt-6-astra")
 
+    def test_63_max_beats_older_ultra_and_unavailable_63_falls_back_to_62(self):
+        models = [
+            model("gpt-6-astra", ["ultra", "max"]),
+            model("gpt-6.2-astra", ["ultra", "max"]),
+            model("copilot/gpt-6.3-astra", ["xhigh", "max"]),
+        ]
+        choice = native.select_model(catalog(models))
+        self.assertEqual(
+            (choice["model"], choice["reasoning_effort"]),
+            ("copilot/gpt-6.3-astra", "max"),
+        )
+        models[2]["available"] = False
+        self.assertEqual(native.select_model(catalog(models))["model"], "gpt-6.2-astra")
+
     def test_current_native_settings_and_no_cross_family_fallback(self):
         selected = native.select_model(catalog())
         self.assertEqual(

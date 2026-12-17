@@ -25,22 +25,72 @@ output is immutable at its selected path; use a new path for a new observation.
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
 | `max-strict` | Astra/max | Astra/max |
-| `ensemble-ultra` | Advertised Fable runtime/max, otherwise Fable Chat with unexposed effort | Astra/max |
+| `ensemble-ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max |
 
 `ensemble-ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
-Astra selection prefers advertised 6.2 over 6 and requires `max`.
+Astra selection prefers advertised 6.3, then 6.2, then 6, and requires `max`.
 An ambiguous selection requires `--model` with an exact advertised ID.
 Runtime launch rechecks the live catalog and uses `--strict-selection`;
 it never translates an alias, lowers effort, or substitutes another family.
 `max-strict` cannot use Fable.
 
-The installed Fable Chat transport does not send an effort setting. Its
-`efforts` array is empty and `effort_control` is `unexposed`; internal effort
-is unknown. The CLI rejects explicit Chat `--effort` rather than silently
-ignoring it. `ensemble-ultra` names a research orchestration profile, not
-provider support for an `ultra` effort or a guarantee of greater compute.
-No model context tier/capacity is inferred from a catalog's character window.
+On Chat, only GPT-6.3 Astra and Fable take an effort; the CLI sends it as
+the web client's thinking level. Under `models --live`, their `efforts` are
+the levels this account's model selector offers now, with
+`effort_control: "thinking_level"` and a Chat section marked `"live": true`.
+Every other Chat model reports `efforts: []` and `unexposed`, and the CLI
+rejects `--effort` for it rather than silently ignoring it. `ensemble-ultra`
+names a research orchestration profile, not provider support for an `ultra`
+effort or a guarantee of greater compute. No model context tier/capacity is
+inferred from a catalog's character window.
+
+A Chat row qualifies for `max` only when that live selector offers it. Astra
+then uses Chat for a version the runtime lacks, such as GPT-6.3 Astra, and
+Fable uses it when no Fable runtime model is advertised. Launch sends
+`generate --effort max --strict-selection`: the CLI rechecks the selector
+and refuses before dispatch (`strict_selection_failed`, or
+`effort_control_unavailable` from a CLI without Chat efforts), leaving the
+request `not_started`. Chat returns no effort telemetry, so the receipt
+keeps `max` as the requested setting and the observed effort null. Within
+one version the runtime route wins. Without a live `max`, Astra stays off
+Chat and Fable Chat sends no effort, recorded as null. The selection keeps a
+row's `effort_control` as the catalog gives it, so a change before launch
+stops the launch. When the selector can't be read (`"live": false`, rows
+`"unverified"`), a newer Chat Astra is unverified rather than absent:
+preparation refuses instead of settling on an older version, unless
+`--model` names one.
+
+The selector reflects the account: one that isn't offered GPT-6.3 Astra at
+`max` gets the newest Astra the runtime offers instead. A refusal at launch
+is a failed launch to reconcile and record, never a fallback to an older
+version. To use one deliberately, prepare a new request with its exact ID,
+such as `--model gpt-6.2-astra`.
+
+An account whose live selector doesn't offer Fable (`offered: false`) gets no
+Fable role. On a premium account not billed in Copilot credits, the selector
+offered neither Fable nor GPT-6.3 Astra; the Fable Chat tone answered as a GPT
+model on every route, and the GPT-6.3 Astra tone answered without reasoning
+([proxy hypotheses §73 F221](https://github.com/cramt/m365-copilot-proxy/blob/main/docs/hypotheses.md)).
+So `ensemble-ultra` refuses its Fable roles there rather than run another
+family under Fable's name; `max-strict` uses Astra for every role.
+
+**A Chat turn is served the CLI's default way, or refused.** m365-copilot-api
+and its in-process proxy also read variables that change how a Chat turn is
+served: `M365_SCENARIO` and `M365_LICENSE_TYPE` (the scenario, and so the
+model: GPT-6.3 Astra doesn't reason on the included one), `M365_TRANSPORT` and
+`M365_WORK_IQ` (StreamHub, whose Work IQ searches the user's own files),
+`M365_TURN_CHUNK_BYTES` and `M365_MAX_TURN_PARTS` (whether a long packet goes
+whole), and `M365_COPILOT_API_PROXY` (another proxy, whose version decides
+whether `--effort` reaches the model at all). A Chat launch refuses before its
+intent while any of them is set to other than the CLI's default; an empty
+value counts as set where the CLI reads it so (`M365_TURN_CHUNK_BYTES=` still
+splits the packet). `--accept-chat-env NAME` accepts one, and the intent
+records each accepted value; a proxy URL must be absolute http(s) and is
+recorded as scheme, host and path only. The runtime route reads none of
+them. A Chat packet longer than the row's `one_turn_chars` (GPT-6.3 Astra:
+2.6M characters) would go up in parts the model works from a summary of, so
+`prepare` and `launch` refuse it: split the action, or select a runtime model.
 
 ## One bounded action at a time
 
@@ -202,9 +252,10 @@ same-action result needs assessment, not regeneration.
 Requested settings, per-message observations, latest task snapshots, usage,
 model review, coordinator disposition, and mathematical acceptance are
 separate. A launch label is not observed service telemetry. Unknown usage
-and Chat effort/model identity remain null. A missing/unrecognized Chat finish
-reason leaves termination unknown and keeps the duplicate/cleanup guards;
-text alone is not evidence that a truncated stream ended its execution.
+and observed Chat effort/model identity remain null. A missing/unrecognized
+Chat finish reason leaves termination unknown and keeps the duplicate/cleanup
+guards; text alone is not evidence that a truncated stream ended its
+execution.
 Latest `task_model`/`task_effort`
 do not establish what a historical bound message used.
 

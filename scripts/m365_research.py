@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,22 @@ PROFILES = ("max-strict", "ensemble-ultra")
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
+# What m365-copilot-api and its in-process proxy read that changes how a Chat turn
+# is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
+# doesn't reason on the included scenario); the transport, and StreamHub's Work IQ
+# search of the user's own files; whether a long packet goes whole or in parts the
+# model works from a summary of; and the proxy that serves it at all. Each lists the
+# values that change nothing (trimmed, lower case); any other value, an empty one
+# included, does, as the CLI reads it. The runtime route reads none of them.
+CHAT_ROUTING_ENV = {
+    "M365_SCENARIO": (),
+    "M365_LICENSE_TYPE": (),
+    "M365_TRANSPORT": ("", "chathub"),
+    "M365_WORK_IQ": ("0",),
+    "M365_TURN_CHUNK_BYTES": (),
+    "M365_MAX_TURN_PARTS": (),
+    "M365_COPILOT_API_PROXY": ("",),
+}
 NEXT_ROLE = {
     "landscape": "construction",
     "construction": "counterexample",
@@ -145,17 +162,100 @@ def diagnose(*, client=None):
     }
     runtime, chat = _catalog(catalog)
     catalog["diagnosis"] = {
-        "fable_chat": [m["id"] for m in chat if FABLE.fullmatch(m["id"])],
-        "fable_chat_selectable_efforts": [],
-        "fable_chat_internal_effort": None,
+        "chat_selector_live": catalog["chat"].get("live") is True,
+        "fable_chat": [
+            {
+                "id": m["id"],
+                "offered": m.get("offered"),
+                "efforts": m.get("efforts", []),
+                "effort_control": m.get("effort_control"),
+            }
+            for m in chat
+            if FABLE.fullmatch(m["id"])
+        ],
         "fable_runtime": [
             {"id": m["id"], "efforts": m.get("efforts", [])}
             for m in runtime
             if FABLE.fullmatch(m["id"])
         ],
-        "note": "Chat exposes no effort control; successful text and model labels do not establish internal effort or model identity.",
+        "note": "Deep Think requests Chat max, with --strict-selection, only where the live model selector offers it, and records it as requested, not observed. Successful text and model labels do not establish internal effort or model identity.",
     }
     return catalog
+
+
+def _chat_max(catalog, model):
+    """Chat max counts only where the live model selector offers it."""
+    return (
+        catalog["chat"].get("live") is True
+        and model.get("offered") is not False
+        and model.get("effort_control") == "thinking_level"
+        and "max" in model.get("efforts", [])
+    )
+
+
+def _check_one_turn(catalog, selection, wire):
+    """A Chat packet longer than the model reads in one turn goes up in parts it summarizes."""
+    if selection["backend"] != "chat":
+        return
+    row = next(
+        (m for m in catalog["chat"]["models"] if m.get("id") == selection["model"]),
+        {},
+    )
+    limit = row.get("one_turn_chars")
+    if type(limit) is not int or limit < 1:
+        return
+    # The CLI measures the prompt in JavaScript string units (UTF-16).
+    length = len(wire.decode("utf-8").encode("utf-16-le")) // 2
+    if length > limit:
+        raise M365ResearchError(
+            f"Whole transmitted packet is {length} characters; {selection['model']} reads "
+            f"{limit} in one Chat turn and would work from a summary of the rest. "
+            "Do not truncate: split the action, or select a runtime model with --model."
+        )
+
+
+def _proxy_on_record(url):
+    """A proxy URL as the intent records it: scheme, host and path, never credentials."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError as error:
+        raise M365ResearchError(
+            "M365_COPILOT_API_PROXY is not a valid URL; unset it for this launch."
+        ) from error
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise M365ResearchError(
+            "M365_COPILOT_API_PROXY must be an absolute http(s) URL; unset it for this launch."
+        )
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, "", "")
+    )
+
+
+def _chat_env(accepted):
+    """The Chat routing variables set here, each of which must be accepted by name."""
+    unknown = sorted(set(accepted) - set(CHAT_ROUTING_ENV))
+    if unknown:
+        raise M365ResearchError(
+            "Unknown --accept-chat-env name: " + ", ".join(unknown) + "."
+        )
+    present = {}
+    for name, harmless in CHAT_ROUTING_ENV.items():
+        raw = os.environ.get(name)
+        if raw is None or raw.strip().lower() in harmless:
+            continue
+        present[name] = (
+            _proxy_on_record(raw.strip()) if name == "M365_COPILOT_API_PROXY" else raw
+        )
+    refused = sorted(set(present) - set(accepted))
+    if refused:
+        raise M365ResearchError(
+            "Set in this environment: "
+            + ", ".join(refused)
+            + ". Each changes the scenario, transport, parts or proxy that serve a Chat "
+            "turn. Unset it for this launch, or accept it with --accept-chat-env NAME; "
+            "accepted values are recorded in the intent."
+        )
+    return present
 
 
 def select_model(
@@ -170,22 +270,53 @@ def select_model(
     )
     if not advisory or explicit_astra:
         candidates = [
-            m
+            ("cowork", m)
             for m in runtime
             if records._model_family(m["id"]) is not None
             and "max" in m.get("efforts", [])
             and m.get("available") is not False
             and (model_id is None or m["id"] == model_id)
+        ] + [
+            ("chat", m)
+            for m in chat
+            if records._model_family(m["id"]) is not None
+            and _chat_max(catalog, m)
+            and m.get("available") is not False
+            and (model_id is None or m["id"] == model_id)
         ]
         if not candidates:
             raise M365ResearchError(
-                "No advertised Astra 6.2/6 at max. Do not downgrade effort or substitute another family."
+                "No advertised Astra 6.3/6.2/6 at max. Do not downgrade effort or substitute another family."
             )
-        best = max(records._model_family(m["id"]) for m in candidates)
-        candidates = [m for m in candidates if records._model_family(m["id"]) == best]
+        best = max(records._model_family(m["id"]) for _, m in candidates)
+        # An unreadable selector leaves a newer Chat Astra unverified, not absent:
+        # settling on an older version then would be a quiet downgrade.
+        unverified = [
+            m["id"]
+            for m in chat
+            if model_id is None
+            and catalog["chat"].get("live") is not True
+            and m.get("effort_control") == "unverified"
+            and records._model_family(m["id"]) is not None
+            and records._model_family(m["id"]) > best
+        ]
+        if unverified:
+            raise M365ResearchError(
+                "The live model selector couldn't be read, so Chat support for "
+                + ", ".join(unverified)
+                + " is unverified. Re-run diagnose, or pin an older version with --model."
+            )
+        candidates = [
+            (backend, m)
+            for backend, m in candidates
+            if records._model_family(m["id"]) == best
+        ]
+        # The runtime enforces effort with strict selection; prefer it per version.
+        if any(backend == "cowork" for backend, _ in candidates):
+            candidates = [item for item in candidates if item[0] == "cowork"]
     else:
         candidates = [
-            m
+            ("cowork", m)
             for m in runtime
             if FABLE.fullmatch(m["id"])
             and "max" in m.get("efforts", [])
@@ -208,27 +339,43 @@ def select_model(
                 raise M365ResearchError(
                     "No unambiguous Fable route; select one exact advertised model ID."
                 )
+            fable = candidates[0]
+            if catalog["chat"].get("live") is True and fable.get("offered") is False:
+                # There the Chat tone answered as another model on every route
+                # (cramt/m365-copilot-proxy hypotheses §73 F221).
+                raise M365ResearchError(
+                    "This account's live model selector doesn't offer Fable, and its Chat route then serves another model. Do not substitute another family."
+                )
+            max_offered = _chat_max(catalog, fable)
+            control = fable.get("effort_control")
             return {
                 "host": "m365",
                 "backend": "chat",
-                "model": candidates[0]["id"],
-                "reasoning_effort": None,
+                "model": fable["id"],
+                "reasoning_effort": "max" if max_offered else None,
                 "context_tier": None,
-                "effort_control": "unexposed",
+                # The catalog's own state: receipts don't relabel it, and a change
+                # before launch fails the frozen-selection check.
+                "effort_control": control
+                if isinstance(control, str) and control.strip()
+                else "unexposed",
                 "catalog_source": catalog["source"],
                 "catalog_observed_at": catalog["observed_at"],
             }
     if len(candidates) != 1:
         raise M365ResearchError(
-            "Multiple matching runtime models; select one exact advertised ID."
+            "Multiple matching models; select one exact advertised ID."
         )
+    backend, model = candidates[0]
     return {
         "host": "m365",
-        "backend": "cowork",
-        "model": candidates[0]["id"],
+        "backend": backend,
+        "model": model["id"],
         "reasoning_effort": "max",
         "context_tier": None,
-        "effort_control": "live_catalog",
+        "effort_control": "live_catalog"
+        if backend == "cowork"
+        else model["effort_control"],
         "catalog_source": catalog["source"],
         "catalog_observed_at": catalog["observed_at"],
     }
@@ -537,6 +684,7 @@ def prepare(
             raise M365ResearchError(
                 f"Whole transmitted packet is {len(wire)} bytes, over {max_packet_bytes}; do not truncate."
             )
+        _check_one_turn(catalog, selection, wire)
         request = {
             "format": FORMAT,
             "project": project,
@@ -689,7 +837,15 @@ def _failure(row, status, reason, evidence):
     return receipt
 
 
-def launch(*, root, project, request_id, authorized=False, client=None):
+def launch(
+    *,
+    root,
+    project,
+    request_id,
+    authorized=False,
+    client=None,
+    accept_chat_env=(),
+):
     if authorized is not True:
         raise M365ResearchError(
             "Launching sends the approved complete packet to M365. Explicit --authorize-m365 is required."
@@ -735,18 +891,15 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 raise M365ResearchError(
                     "Live capabilities differ from the frozen selection; prepare a newly bound packet."
                 )
-        args = (
-            [
-                "generate",
-                "--backend",
-                "chat",
-                "-m",
-                selected["model"],
-                "--stdin",
-                "--verbatim-stdin",
-            ]
-            if selected["backend"] == "chat"
-            else [
+        _check_one_turn(fresh, selected, wire_data)
+        chat_env = _chat_env(accept_chat_env) if selected["backend"] == "chat" else None
+        if selected["backend"] == "chat":
+            args = ["generate", "--backend", "chat", "-m", selected["model"]]
+            if selected["reasoning_effort"]:
+                # The CLI rechecks the live selector and refuses rather than lowering it.
+                args += ["--effort", selected["reasoning_effort"], "--strict-selection"]
+        else:
+            args = [
                 "agent",
                 "run",
                 "--backend",
@@ -757,10 +910,8 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 selected["reasoning_effort"],
                 "--strict-selection",
                 "--background",
-                "--stdin",
-                "--verbatim-stdin",
             ]
-        ) + ["-o", "json", "--agent-mode"]
+        args += ["--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"]
         intent = {
             **_identity(row),
             "at": records._now(),
@@ -769,6 +920,7 @@ def launch(*, root, project, request_id, authorized=False, client=None):
             "args": args,
             "authorized_calls": 1,
             "selection": selected,
+            **({"chat_env": chat_env} if chat_env is not None else {}),
         }
         records._write_record(folder / "intent.json", intent)
         try:
@@ -798,14 +950,20 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 error = _decode(result.stderr, "CLI error")
             except M365ResearchError:
                 error = {}
+            refusals = {"strict_selection_failed"}
+            if selected["backend"] == "chat":
+                # Only the CLI's Chat effort check raises it, before anything is sent.
+                refusals.add("effort_control_unavailable")
             if (
-                error.get("code") == "strict_selection_failed"
+                error.get("code") in refusals
                 and result.returncode == 2
+                # An HTTP error also exits 2, with its status; a local refusal has none.
+                and "status" not in error
             ):
                 return _failure(
                     row,
                     "not_started",
-                    "Strict CLI selection refused before dispatch.",
+                    "The CLI refused the exact model/effort selection before dispatch.",
                     "private/launch.stderr",
                 )
             raise M365ResearchError(
@@ -1407,6 +1565,14 @@ def _parser():
         "launch", help="Authorize one dispatch of an already frozen approved packet."
     )
     launched.add_argument("--authorize-m365", dest="authorized", action="store_true")
+    launched.add_argument(
+        "--accept-chat-env",
+        dest="accept_chat_env",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Accept one inherited variable that changes how a Chat turn is served; recorded in the intent.",
+    )
     collected = commands.add_parser(
         "collect", help="Read the same bound invocation; never resubmit."
     )

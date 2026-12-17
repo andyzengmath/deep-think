@@ -12,7 +12,7 @@
   <text class="label" x="36" y="43" fill="#93c5fd">03 / M365 MAX-STRICT</text>
   <text class="heading" x="36" y="87">One model policy, fresh reviews</text>
   <rect x="740" y="33" width="184" height="27" rx="13.5" fill="#11203a" stroke="#365988"/>
-  <text class="label" x="832" y="51" text-anchor="middle" fill="#93c5fd">STRICT RUNTIME</text>
+  <text class="label" x="832" y="51" text-anchor="middle" fill="#93c5fd">STRICT SELECTION</text>
 
   <path class="connector" d="M315 187h22m-6-6 6 6-6 6m292-6h22m-6-6 6 6-6 6M788 259v24H255v22m450-22v22"/>
   <rect x="36" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
@@ -25,11 +25,11 @@
 
   <text class="label" x="362" y="143" fill="#93c5fd">02 / RUN ONE ROLE</text>
   <text class="step" x="362" y="181">Astra / max</text>
-  <text class="body" x="362" y="212">6.2 before 6 for every role</text>
+  <text class="body" x="362" y="212">6.3 first, for every role</text>
   <text class="body" x="362" y="235">No substitutes or downgrades</text>
 
   <text class="label" x="670" y="143" fill="#94a3b8">03 / BIND DELIVERY</text>
-  <text class="step" x="670" y="181">Collect the message</text>
+  <text class="step" x="670" y="181">Collect the result</text>
   <text class="body" x="670" y="212">Read the original answer</text>
   <text class="body" x="670" y="235">Check review scope coverage</text>
 

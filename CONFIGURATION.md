@@ -33,12 +33,15 @@ This is a dated example, not universal availability. Use the actual observation
 time and exact IDs on each host. Preserve policy-disabled entries as
 `available: false`. Never infer `ultra` from `max`, or Astro/Astra names from a
 display label. The selector recognizes the exact Astra model suffixes
-`gpt-6.2-astra`, `gpt-62-astra`, and `gpt-6-astra`, with optional advertised
-provider prefixes. Unknown aliases need qualification, not guessed launches.
+`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-62-astra`, and `gpt-6-astra`, with
+optional advertised provider prefixes. Unknown aliases need qualification,
+not guessed launches.
 
-Selection is model-first (6.2 before 6), then effort (`ultra` before `max`),
-then advertised long context. If neither effort is supported, it fails rather
-than using `high`/`xhigh` or another family. When multiple providers advertise
+Selection is model-first (6.3, then 6.2, then 6), then effort (`ultra`
+before `max`), then advertised long context. If neither effort is supported,
+it fails rather than using `high`/`xhigh` or another family. An older version
+is used only when no newer one is advertised, available, and offers `ultra`
+or `max`. When multiple providers advertise
 the preferred version, use `--model` with the exact authorized catalog ID.
 No maximum output-token value or Azure `pro` setting is invented.
 
@@ -142,9 +145,19 @@ no alias translation, lower-effort fallback, or invented context tier.
 
 `ensemble-ultra` is the M365 profile default: Fable for landscape/counterexample
 and Astra/max for construction/audit/repair/synthesis. `max-strict` uses
-Astra/max throughout. Fable Chat has `efforts: []`,
-`effort_control: "unexposed"`, and a null requested effort; explicit Chat
-`--effort` is rejected by the CLI.
+Astra/max throughout. On Chat, only GPT-6.3 Astra and Fable take an effort,
+sent as the web client's thinking level. A Chat row qualifies for `max` only
+when the catalog's Chat section is live (`"live": true`, read from the
+account's model selector) and the row lists `max`. Launch then passes
+`--effort max --strict-selection`, and the receipt keeps that effort as
+requested, not observed. Otherwise Fable Chat sends no effort and records it
+as null, and an Astra version is not used on Chat. Within one version the
+runtime route wins. Where the live selector doesn't offer Fable
+(`offered: false`), the Fable roles refuse: that Chat tone answered as
+another model there. Chat launches also refuse inherited `M365_*` routing
+variables until each is accepted with `--accept-chat-env NAME`, and packets
+longer than the row's `one_turn_chars`; see the
+[M365 backend guide](references/m365-backend.md).
 
 M365 operations require the original absolute `--root`. On Windows the
 dispatcher invokes the installed `launch.mjs` with Node so piped UTF-8 is
