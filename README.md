@@ -4,7 +4,7 @@
 hard proof step, counterexample search, or audit. Come back to the exact
 sources, the original result, and what's still open.
 
-[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Research protocol](references/research-protocol.md)
+[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Interactive explorer](https://andyzengmath.github.io/deep-think/) · [Research protocol](references/research-protocol.md)
 
 ![Keep the thread. An example research record connects candidate r12 to a fresh audit and an open gap that becomes the next session's starting point.](figures/research-ledger.svg)
 
@@ -42,6 +42,18 @@ Have it recover any unresolved run before choosing the next action.
 Preparing a packet makes no model call. A completed run delivers evidence,
 not a theorem: the argument still needs to be checked.
 
+## Interactive explorer
+
+[![Animated preview: a native clean run moves from Select to Complete while its request records appear one by one, and the ledger keeps delivery, model review, coordinator, and mathematical acceptance separate.](figures/explorer-preview.gif)](https://andyzengmath.github.io/deep-think/)
+
+[Open the explorer](https://andyzengmath.github.io/deep-think/) to step
+through four scenarios on native or M365: a clean run, a lost receipt, lost
+context, and an audit that finds a gap. Select any record to read it. Its
+[model picker](https://andyzengmath.github.io/deep-think/#picker) mirrors the
+selection rules in `native_research.py` and `m365_research.py`: change a
+catalog and see what runs, and why. The explorer is one file,
+[docs/index.html](docs/index.html), and works offline.
+
 ## Choose a mode
 
 | Mode | Use it when | Models |
@@ -62,7 +74,8 @@ spending or sending sources.
 Native and M365 runs check which models are on offer before every call and
 record exactly what they requested. Astra roles take the newest Astra first,
 then the highest effort it offers. No role switches model family or requests
-a lower effort to fill a gap.
+a lower effort to fill a gap. To see what a given catalog selects, and why,
+try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
 
 | Mode | Astra, in order | Effort | Other models |
 | --- | --- | --- | --- |
@@ -163,7 +176,8 @@ A continuation keeps API context. It isn't an independent audit.
 ## Development
 
 The [figures](figures/) are editable SVGs. The detailed Mermaid flows live
-alongside them.
+alongside them. The [interactive explorer](docs/index.html) is one
+self-contained HTML file; GitHub Pages serves it from `docs/`.
 
 Run the native/M365 recorder tests with the standard library and fake clients;
 no paid models are called:
