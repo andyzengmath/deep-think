@@ -50,7 +50,11 @@ only where the live model selector offers it; launch rechecks it with
 `--strict-selection`, and the receipt keeps it as requested, not observed.
 Otherwise Fable Chat sends no effort, recorded as null; never label that
 route `max`. Where the live selector doesn't offer Fable at all, the Fable
-roles refuse: that Chat tone then serves another model.
+roles refuse: that Chat tone then serves another model. A Chat launch also
+refuses while an inherited `M365_*` routing variable is set; accepting one
+(`launch --accept-chat-env NAME`, recorded in the intent) is the user's call.
+A packet longer than the Chat model reads in one turn is refused; split the
+action rather than truncate.
 
 Discover with `deep_think.py m365 diagnose`, prepare one source-complete
 role, then explicitly `launch --authorize-m365`. Fresh counterexample/audit

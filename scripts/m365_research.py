@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,21 @@ PROFILES = ("max-strict", "ensemble-ultra")
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
+# What m365-copilot-api and its in-process proxy read that changes how a Chat turn
+# is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
+# doesn't reason on the included scenario); the transport, and StreamHub's Work IQ
+# search of the user's own files; whether a long packet goes whole or in parts the
+# model works from a summary of; and the proxy that serves it at all. The value
+# given is the CLI's own default, which changes nothing. The runtime route reads none.
+CHAT_ROUTING_ENV = {
+    "M365_SCENARIO": None,
+    "M365_LICENSE_TYPE": None,
+    "M365_TRANSPORT": "chathub",
+    "M365_WORK_IQ": "0",
+    "M365_TURN_CHUNK_BYTES": None,
+    "M365_MAX_TURN_PARTS": None,
+    "M365_COPILOT_API_PROXY": None,
+}
 NEXT_ROLE = {
     "landscape": "construction",
     "construction": "counterexample",
@@ -174,6 +190,56 @@ def _chat_max(catalog, model):
         and model.get("effort_control") == "thinking_level"
         and "max" in model.get("efforts", [])
     )
+
+
+def _check_one_turn(catalog, selection, wire):
+    """A Chat packet longer than the model reads in one turn goes up in parts it summarizes."""
+    if selection["backend"] != "chat":
+        return
+    row = next(
+        (m for m in catalog["chat"]["models"] if m.get("id") == selection["model"]),
+        {},
+    )
+    limit = row.get("one_turn_chars")
+    if type(limit) is not int or limit < 1:
+        return
+    # The CLI measures the prompt in JavaScript string units (UTF-16).
+    length = len(wire.decode("utf-8").encode("utf-16-le")) // 2
+    if length > limit:
+        raise M365ResearchError(
+            f"Whole transmitted packet is {length} characters; {selection['model']} reads "
+            f"{limit} in one Chat turn and would work from a summary of the rest. "
+            "Do not truncate: split the action, or select a runtime model with --model."
+        )
+
+
+def _chat_env(accepted):
+    """The Chat routing variables set here, each of which must be accepted by name."""
+    unknown = sorted(set(accepted) - set(CHAT_ROUTING_ENV))
+    if unknown:
+        raise M365ResearchError(
+            "Unknown --accept-chat-env name: " + ", ".join(unknown) + "."
+        )
+    present = {}
+    for name, default in CHAT_ROUTING_ENV.items():
+        value = os.environ.get(name, "").strip()
+        if value and value.lower() != default:
+            if name == "M365_COPILOT_API_PROXY":
+                parts = urllib.parse.urlsplit(value)
+                value = urllib.parse.urlunsplit(
+                    parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1])
+                )
+            present[name] = value
+    refused = sorted(set(present) - set(accepted))
+    if refused:
+        raise M365ResearchError(
+            "Set in this environment: "
+            + ", ".join(refused)
+            + ". Each changes the scenario, transport, parts or proxy that serve a Chat "
+            "turn. Unset it for this launch, or accept it with --accept-chat-env NAME; "
+            "accepted values are recorded in the intent."
+        )
+    return present
 
 
 def select_model(
@@ -602,6 +668,7 @@ def prepare(
             raise M365ResearchError(
                 f"Whole transmitted packet is {len(wire)} bytes, over {max_packet_bytes}; do not truncate."
             )
+        _check_one_turn(catalog, selection, wire)
         request = {
             "format": FORMAT,
             "project": project,
@@ -754,7 +821,15 @@ def _failure(row, status, reason, evidence):
     return receipt
 
 
-def launch(*, root, project, request_id, authorized=False, client=None):
+def launch(
+    *,
+    root,
+    project,
+    request_id,
+    authorized=False,
+    client=None,
+    accept_chat_env=(),
+):
     if authorized is not True:
         raise M365ResearchError(
             "Launching sends the approved complete packet to M365. Explicit --authorize-m365 is required."
@@ -800,6 +875,8 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 raise M365ResearchError(
                     "Live capabilities differ from the frozen selection; prepare a newly bound packet."
                 )
+        _check_one_turn(fresh, selected, wire_data)
+        chat_env = _chat_env(accept_chat_env) if selected["backend"] == "chat" else None
         if selected["backend"] == "chat":
             args = ["generate", "--backend", "chat", "-m", selected["model"]]
             if selected["reasoning_effort"]:
@@ -827,6 +904,7 @@ def launch(*, root, project, request_id, authorized=False, client=None):
             "args": args,
             "authorized_calls": 1,
             "selection": selected,
+            **({"chat_env": chat_env} if chat_env is not None else {}),
         }
         records._write_record(folder / "intent.json", intent)
         try:
@@ -1471,6 +1549,14 @@ def _parser():
         "launch", help="Authorize one dispatch of an already frozen approved packet."
     )
     launched.add_argument("--authorize-m365", dest="authorized", action="store_true")
+    launched.add_argument(
+        "--accept-chat-env",
+        dest="accept_chat_env",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Accept one inherited variable that changes how a Chat turn is served; recorded in the intent.",
+    )
     collected = commands.add_parser(
         "collect", help="Read the same bound invocation; never resubmit."
     )

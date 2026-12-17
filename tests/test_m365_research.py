@@ -1,10 +1,12 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -192,6 +194,12 @@ class Client:
 class M365Tests(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(m365, "The opt-in M365 backend is not implemented.")
+        # A developer's own M365_* settings mustn't decide these tests.
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in m365.CHAT_ROUTING_ENV:
+            os.environ.pop(name, None)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -678,6 +686,119 @@ class M365Tests(unittest.TestCase):
                 client=client,
             )
         self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
+
+    def launch_chat(self, project):
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        first = self.prepare(catalog=astra_chat, profile="max-strict", project=project)
+        client = Client(first)
+        client.catalog = astra_chat
+
+        def launch(**options):
+            return m365.launch(
+                root=self.root,
+                project=project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+                **options,
+            )
+
+        return first, client, launch
+
+    def test_chat_launch_refuses_inherited_routing_until_each_is_accepted(self):
+        first, client, launch = self.launch_chat("routed")
+        os.environ["M365_SCENARIO"] = "OfficeWebIncludedCopilot"
+        os.environ["M365_COPILOT_API_PROXY"] = "http://user:secret@127.0.0.1:4143/v1"
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "M365_COPILOT_API_PROXY, M365_SCENARIO"
+        ):
+            launch()
+        with self.assertRaisesRegex(m365.M365ResearchError, "M365_SCENARIO"):
+            launch(accept_chat_env=["M365_COPILOT_API_PROXY"])
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+        self.assertEqual(
+            launch(accept_chat_env=["M365_SCENARIO", "M365_COPILOT_API_PROXY"])[
+                "status"
+            ],
+            "launched",
+        )
+        intent = json.loads(
+            (Path(first["request_dir"]) / "intent.json").read_text("utf-8")
+        )
+        # Accepted values go on record, a proxy URL without its credentials.
+        self.assertEqual(
+            intent["chat_env"],
+            {
+                "M365_SCENARIO": "OfficeWebIncludedCopilot",
+                "M365_COPILOT_API_PROXY": "http://127.0.0.1:4143/v1",
+            },
+        )
+
+    def test_chat_routing_defaults_and_runtime_launches_need_no_acceptance(self):
+        os.environ["M365_TRANSPORT"] = "ChatHub"
+        os.environ["M365_WORK_IQ"] = "0"
+        first, _, launch = self.launch_chat("defaults")
+        self.assertEqual(launch()["status"], "launched")
+        intent = json.loads(
+            (Path(first["request_dir"]) / "intent.json").read_text("utf-8")
+        )
+        self.assertEqual(intent["chat_env"], {})
+        os.environ["M365_SCENARIO"] = "OfficeWebIncludedCopilot"
+        runtime = self.prepare(project="runtime-route")
+        self.assertEqual(
+            m365.launch(
+                root=self.root,
+                project="runtime-route",
+                request_id=runtime["request_id"],
+                authorized=True,
+                client=Client(runtime),
+            )["status"],
+            "launched",
+        )
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "Unknown --accept-chat-env name: PATH"
+        ):
+            m365._chat_env(["PATH"])
+        args = m365._parser().parse_args(
+            [
+                "launch",
+                "--root",
+                "r",
+                "--project",
+                "p",
+                "--request",
+                "x",
+                "--accept-chat-env",
+                "M365_SCENARIO",
+            ]
+        )
+        self.assertEqual(args.accept_chat_env, ["M365_SCENARIO"])
+
+    def test_a_chat_packet_past_one_turn_is_refused_before_dispatch(self):
+        short = {**ASTRA_63_CHAT, "one_turn_chars": 200}
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, "reads 200 in one Chat turn"
+        ):
+            self.prepare(
+                catalog=catalog(chat=[FABLE_CHAT, short]), profile="max-strict"
+            )
+        roomy = catalog(
+            chat=[FABLE_CHAT, {**ASTRA_63_CHAT, "one_turn_chars": 2_600_000}]
+        )
+        first = self.prepare(catalog=roomy, profile="max-strict")
+        client = Client(first)
+        client.catalog = catalog(chat=[FABLE_CHAT, short])
+        with self.assertRaisesRegex(m365.M365ResearchError, "one Chat turn"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
 
     def test_missing_verbatim_capability_blocks_dispatch_before_intent(self):
         first = self.prepare()

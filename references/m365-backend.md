@@ -75,6 +75,21 @@ model on every route, and the GPT-6.3 Astra tone answered without reasoning
 So `ensemble-ultra` refuses its Fable roles there rather than run another
 family under Fable's name; `max-strict` uses Astra for every role.
 
+**A Chat turn is served the CLI's default way, or refused.** m365-copilot-api
+and its in-process proxy also read variables that change how a Chat turn is
+served: `M365_SCENARIO` and `M365_LICENSE_TYPE` (the scenario, and so the
+model: GPT-6.3 Astra doesn't reason on the included one), `M365_TRANSPORT` and
+`M365_WORK_IQ` (StreamHub, whose Work IQ searches the user's own files),
+`M365_TURN_CHUNK_BYTES` and `M365_MAX_TURN_PARTS` (whether a long packet goes
+whole), and `M365_COPILOT_API_PROXY` (another proxy, whose version decides
+whether `--effort` reaches the model at all). A Chat launch refuses before its
+intent while any of them is set to other than the CLI's default.
+`--accept-chat-env NAME` accepts one, and the intent records each accepted
+value (a proxy URL without its credentials). The runtime route reads none of
+them. A Chat packet longer than the row's `one_turn_chars` (GPT-6.3 Astra:
+2.6M characters) would go up in parts the model works from a summary of, so
+`prepare` and `launch` refuse it: split the action, or select a runtime model.
+
 ## One bounded action at a time
 
 Use the existing proof-search graph, not a competing M365 graph. The

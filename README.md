@@ -88,7 +88,9 @@ a lower effort to fill a gap.
   levels keeps Astra roles on the agent runtime and sends Fable Chat no
   effort. An account whose selector doesn't offer Fable gets no Fable role:
   there its Chat tone answered as another model, so `ensemble-ultra` refuses
-  those roles, and `max-strict` runs Astra throughout.
+  those roles, and `max-strict` runs Astra throughout. A Chat launch also
+  refuses while an inherited `M365_*` variable would change its scenario,
+  transport or proxy, until you accept it with `--accept-chat-env`.
 - **Legacy keeps its history.** The API runner resumes existing
   investigations with their recorded deployment and is never chosen
   automatically. See [legacy configuration](references/legacy-azure-configuration.md).
