@@ -149,6 +149,7 @@ def diagnose(*, client=None):
         "fable_chat": [
             {
                 "id": m["id"],
+                "offered": m.get("offered"),
                 "efforts": m.get("efforts", []),
                 "effort_control": m.get("effort_control"),
             }
@@ -167,12 +168,11 @@ def diagnose(*, client=None):
 
 def _chat_max(catalog, model):
     """Chat max counts only where the live model selector offers it."""
-    control = model.get("effort_control")
     return (
         catalog["chat"].get("live") is True
+        and model.get("offered") is not False
+        and model.get("effort_control") == "thinking_level"
         and "max" in model.get("efforts", [])
-        and isinstance(control, str)
-        and control.strip() not in {"", "unexposed"}
     )
 
 
@@ -207,6 +207,23 @@ def select_model(
                 "No advertised Astra 6.3/6.2/6 at max. Do not downgrade effort or substitute another family."
             )
         best = max(records._model_family(m["id"]) for _, m in candidates)
+        # An unreadable selector leaves a newer Chat Astra unverified, not absent:
+        # settling on an older version then would be a quiet downgrade.
+        unverified = [
+            m["id"]
+            for m in chat
+            if model_id is None
+            and catalog["chat"].get("live") is not True
+            and m.get("effort_control") == "unverified"
+            and records._model_family(m["id"]) is not None
+            and records._model_family(m["id"]) > best
+        ]
+        if unverified:
+            raise M365ResearchError(
+                "The live model selector couldn't be read, so Chat support for "
+                + ", ".join(unverified)
+                + " is unverified. Re-run diagnose, or pin an older version with --model."
+            )
         candidates = [
             (backend, m)
             for backend, m in candidates
@@ -241,14 +258,25 @@ def select_model(
                     "No unambiguous Fable route; select one exact advertised model ID."
                 )
             fable = candidates[0]
-            offered = _chat_max(catalog, fable)
+            if catalog["chat"].get("live") is True and fable.get("offered") is False:
+                # There the Chat tone answered as another model on every route
+                # (cramt/m365-copilot-proxy hypotheses §73 F221).
+                raise M365ResearchError(
+                    "This account's live model selector doesn't offer Fable, and its Chat route then serves another model. Do not substitute another family."
+                )
+            max_offered = _chat_max(catalog, fable)
+            control = fable.get("effort_control")
             return {
                 "host": "m365",
                 "backend": "chat",
                 "model": fable["id"],
-                "reasoning_effort": "max" if offered else None,
+                "reasoning_effort": "max" if max_offered else None,
                 "context_tier": None,
-                "effort_control": fable["effort_control"] if offered else "unexposed",
+                # The catalog's own state: receipts don't relabel it, and a change
+                # before launch fails the frozen-selection check.
+                "effort_control": control
+                if isinstance(control, str) and control.strip()
+                else "unexposed",
                 "catalog_source": catalog["source"],
                 "catalog_observed_at": catalog["observed_at"],
             }
@@ -828,10 +856,15 @@ def launch(*, root, project, request_id, authorized=False, client=None):
                 error = _decode(result.stderr, "CLI error")
             except M365ResearchError:
                 error = {}
+            refusals = {"strict_selection_failed"}
+            if selected["backend"] == "chat":
+                # Only the CLI's Chat effort check raises it, before anything is sent.
+                refusals.add("effort_control_unavailable")
             if (
-                error.get("code")
-                in {"strict_selection_failed", "effort_control_unavailable"}
+                error.get("code") in refusals
                 and result.returncode == 2
+                # An HTTP error also exits 2, with its status; a local refusal has none.
+                and "status" not in error
             ):
                 return _failure(
                     row,

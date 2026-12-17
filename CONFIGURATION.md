@@ -152,7 +152,9 @@ account's model selector) and the row lists `max`. Launch then passes
 `--effort max --strict-selection`, and the receipt keeps that effort as
 requested, not observed. Otherwise Fable Chat sends no effort and records it
 as null, and an Astra version is not used on Chat. Within one version the
-runtime route wins.
+runtime route wins. Where the live selector doesn't offer Fable
+(`offered: false`), the Fable roles refuse: that Chat tone answered as
+another model there.
 
 M365 operations require the original absolute `--root`. On Windows the
 dispatcher invokes the installed `launch.mjs` with Node so piped UTF-8 is

@@ -327,6 +327,8 @@ class M365Tests(unittest.TestCase):
         for hidden in (
             {**ASTRA_63_CHAT, "efforts": [], "effort_control": "unexposed"},
             {**ASTRA_63_CHAT, "effort_control": "unexposed"},
+            {**ASTRA_63_CHAT, "effort_control": "not_offered"},
+            {**ASTRA_63_CHAT, "offered": False},
             {**ASTRA_63_CHAT, "efforts": ["low", "xhigh"]},
             {**ASTRA_63_CHAT, "available": False},
         ):
@@ -382,10 +384,23 @@ class M365Tests(unittest.TestCase):
                     profile="ensemble-ultra",
                     role="counterexample",
                 )
+                # No effort is requested, and the catalog's control is kept as it says.
                 self.assertEqual(
                     (unverified["reasoning_effort"], unverified["effort_control"]),
-                    (None, "unexposed"),
+                    (None, "thinking_level"),
                 )
+        below_max = {
+            **FABLE_MAX_CHAT,
+            "efforts": ["low", "medium", "high"],
+            "offered": True,
+        }
+        default_level = m365.select_model(
+            catalog(chat=[below_max]), profile="ensemble-ultra", role="counterexample"
+        )
+        self.assertEqual(
+            (default_level["reasoning_effort"], default_level["effort_control"]),
+            (None, "thinking_level"),
+        )
         first = self.prepare(catalog=fable_max, role="landscape")
         client = Client(first)
         client.catalog = fable_max
@@ -395,6 +410,64 @@ class M365Tests(unittest.TestCase):
         self.assertIn("--strict-selection", args)
         self.assertEqual(result["status"], "delivered")
         self.assertIsNone(result["observed_effort"])
+
+    def test_fable_chat_refuses_where_the_live_selector_does_not_offer_fable(self):
+        absent = {**FABLE_CHAT, "effort_control": "not_offered", "offered": False}
+        with self.assertRaisesRegex(m365.M365ResearchError, "doesn't offer Fable"):
+            m365.select_model(
+                catalog(chat=[absent]), profile="ensemble-ultra", role="landscape"
+            )
+        # Without a live selector nothing says so, and the route stays as it was.
+        unverified = m365.select_model(
+            catalog(chat=[absent], chat_live=False),
+            profile="ensemble-ultra",
+            role="landscape",
+        )
+        self.assertEqual(
+            (unverified["model"], unverified["reasoning_effort"]),
+            ("claude-fable", None),
+        )
+        runtime = [
+            {"id": "gpt-6.2-astra", "efforts": ["max"]},
+            {"id": "fable-5.2", "efforts": ["max"]},
+        ]
+        self.assertEqual(
+            m365.select_model(
+                catalog(runtime, [absent]), profile="ensemble-ultra", role="landscape"
+            )["model"],
+            "fable-5.2",
+        )
+
+    def test_fable_offer_gone_by_launch_stops_before_intent(self):
+        fable_max = catalog(chat=[{**FABLE_MAX_CHAT, "offered": True}])
+        first = self.prepare(catalog=fable_max, role="landscape")
+        client = Client(first)
+        client.catalog = catalog(
+            chat=[{**FABLE_CHAT, "effort_control": "not_offered", "offered": False}]
+        )
+        with self.assertRaisesRegex(m365.M365ResearchError, "doesn't offer Fable"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+
+    def test_an_unreadable_selector_does_not_settle_on_an_older_astra(self):
+        runtime = [{"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]}]
+        unread = {**ASTRA_63_CHAT, "efforts": [], "effort_control": "unverified"}
+        unreadable = catalog(runtime, [FABLE_CHAT, unread], chat_live=False)
+        with self.assertRaisesRegex(m365.M365ResearchError, "couldn't be read"):
+            m365.select_model(unreadable, profile="max-strict", role="audit")
+        pinned = m365.select_model(
+            unreadable, profile="max-strict", role="audit", model_id="gpt-6.2-astra"
+        )
+        self.assertEqual(
+            (pinned["backend"], pinned["model"]), ("cowork", "gpt-6.2-astra")
+        )
 
     def test_missing_live_catalog_and_lower_astra_effort_fail_closed(self):
         for value in (
@@ -573,6 +646,38 @@ class M365Tests(unittest.TestCase):
                 self.assertEqual(result["status"], "not_started")
                 self.assertIsNone(result["mathematical_verdict"])
                 self.assertEqual(len(client.dispatches), 1)
+
+    def test_a_server_error_with_a_refusal_code_stays_unknown(self):
+        # The CLI exits 2 for an HTTP 400 too, after the packet went out; its error has a status.
+        astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
+        first = self.prepare(catalog=astra_chat, profile="max-strict")
+        refusal = {"code": "strict_selection_failed", "exit_code": 2, "status": 400}
+        client = Client(first, launch_error=(2, refusal))
+        client.catalog = astra_chat
+        with self.assertRaisesRegex(m365.M365ResearchError, "remains unknown"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertTrue((Path(first["request_dir"]) / "intent.json").exists())
+        self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
+
+    def test_effort_control_unavailable_is_no_refusal_on_the_runtime(self):
+        first = self.prepare()
+        refusal = {"code": "effort_control_unavailable", "exit_code": 2}
+        client = Client(first, launch_error=(2, refusal))
+        with self.assertRaisesRegex(m365.M365ResearchError, "remains unknown"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertFalse((Path(first["request_dir"]) / "failure.json").exists())
 
     def test_missing_verbatim_capability_blocks_dispatch_before_intent(self):
         first = self.prepare()

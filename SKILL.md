@@ -49,7 +49,8 @@ Fable prefers runtime/max when advertised. Fable and Astra use Chat `max`
 only where the live model selector offers it; launch rechecks it with
 `--strict-selection`, and the receipt keeps it as requested, not observed.
 Otherwise Fable Chat sends no effort, recorded as null; never label that
-route `max`.
+route `max`. Where the live selector doesn't offer Fable at all, the Fable
+roles refuse: that Chat tone then serves another model.
 
 Discover with `deep_think.py m365 diagnose`, prepare one source-complete
 role, then explicitly `launch --authorize-m365`. Fresh counterexample/audit

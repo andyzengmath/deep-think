@@ -86,7 +86,9 @@ a lower effort to fill a gap.
   `--strict-selection`. Chat doesn't report the effort it used, so receipts
   record `max` as requested. An older m365-copilot-api without Chat thinking
   levels keeps Astra roles on the agent runtime and sends Fable Chat no
-  effort.
+  effort. An account whose selector doesn't offer Fable gets no Fable role:
+  there its Chat tone answered as another model, so `ensemble-ultra` refuses
+  those roles, and `max-strict` runs Astra throughout.
 - **Legacy keeps its history.** The API runner resumes existing
   investigations with their recorded deployment and is never chosen
   automatically. See [legacy configuration](references/legacy-azure-configuration.md).

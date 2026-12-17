@@ -25,7 +25,7 @@ output is immutable at its selected path; use a new path for a new observation.
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
 | `max-strict` | Astra/max | Astra/max |
-| `ensemble-ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort | Astra/max |
+| `ensemble-ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max |
 
 `ensemble-ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
@@ -54,13 +54,26 @@ and refuses before dispatch (`strict_selection_failed`, or
 request `not_started`. Chat returns no effort telemetry, so the receipt
 keeps `max` as the requested setting and the observed effort null. Within
 one version the runtime route wins. Without a live `max`, Astra stays off
-Chat and Fable Chat sends no effort, recorded as null.
+Chat and Fable Chat sends no effort, recorded as null. The selection keeps a
+row's `effort_control` as the catalog gives it, so a change before launch
+stops the launch. When the selector can't be read (`"live": false`, rows
+`"unverified"`), a newer Chat Astra is unverified rather than absent:
+preparation refuses instead of settling on an older version, unless
+`--model` names one.
 
 The selector reflects the account: one that isn't offered GPT-6.3 Astra at
 `max` gets the newest Astra the runtime offers instead. A refusal at launch
 is a failed launch to reconcile and record, never a fallback to an older
 version. To use one deliberately, prepare a new request with its exact ID,
 such as `--model gpt-6.2-astra`.
+
+An account whose live selector doesn't offer Fable (`offered: false`) gets no
+Fable role. On a premium account not billed in Copilot credits, the selector
+offered neither Fable nor GPT-6.3 Astra; the Fable Chat tone answered as a GPT
+model on every route, and the GPT-6.3 Astra tone answered without reasoning
+([proxy hypotheses §73 F221](https://github.com/cramt/m365-copilot-proxy/blob/main/docs/hypotheses.md)).
+So `ensemble-ultra` refuses its Fable roles there rather than run another
+family under Fable's name; `max-strict` uses Astra for every role.
 
 ## One bounded action at a time
 
