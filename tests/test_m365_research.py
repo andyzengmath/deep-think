@@ -775,6 +775,36 @@ class M365Tests(unittest.TestCase):
         )
         self.assertEqual(args.accept_chat_env, ["M365_SCENARIO"])
 
+    def test_an_empty_routing_variable_counts_as_set_where_the_cli_reads_it_so(self):
+        first, client, launch = self.launch_chat("empty")
+        os.environ["M365_TURN_CHUNK_BYTES"] = ""
+        with self.assertRaisesRegex(m365.M365ResearchError, "M365_TURN_CHUNK_BYTES"):
+            launch()
+        self.assertEqual(client.dispatches, [])
+        self.assertFalse((Path(first["request_dir"]) / "intent.json").exists())
+        del os.environ["M365_TURN_CHUNK_BYTES"]
+        # An empty transport is Chathub, and the CLI trims an empty proxy URL away.
+        os.environ["M365_TRANSPORT"] = ""
+        os.environ["M365_COPILOT_API_PROXY"] = "  "
+        os.environ["M365_WORK_IQ"] = ""
+        self.assertEqual(m365._chat_env(["M365_WORK_IQ"]), {"M365_WORK_IQ": ""})
+
+    def test_a_proxy_url_is_recorded_without_credentials_or_refused(self):
+        os.environ["M365_COPILOT_API_PROXY"] = (
+            "https://user:secret@proxy.example:4143/v1?key=abc#x"
+        )
+        self.assertEqual(
+            m365._chat_env(["M365_COPILOT_API_PROXY"]),
+            {"M365_COPILOT_API_PROXY": "https://proxy.example:4143/v1"},
+        )
+        for bad in ("user:secret@127.0.0.1:4143/v1", "http://[::1:4143/v1"):
+            with self.subTest(bad=bad):
+                os.environ["M365_COPILOT_API_PROXY"] = bad
+                with self.assertRaisesRegex(
+                    m365.M365ResearchError, "M365_COPILOT_API_PROXY"
+                ):
+                    m365._chat_env(["M365_COPILOT_API_PROXY"])
+
     def test_a_chat_packet_past_one_turn_is_refused_before_dispatch(self):
         short = {**ASTRA_63_CHAT, "one_turn_chars": 200}
         with self.assertRaisesRegex(

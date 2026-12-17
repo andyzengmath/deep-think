@@ -26,16 +26,17 @@ FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
 # is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
 # doesn't reason on the included scenario); the transport, and StreamHub's Work IQ
 # search of the user's own files; whether a long packet goes whole or in parts the
-# model works from a summary of; and the proxy that serves it at all. The value
-# given is the CLI's own default, which changes nothing. The runtime route reads none.
+# model works from a summary of; and the proxy that serves it at all. Each lists the
+# values that change nothing (trimmed, lower case); any other value, an empty one
+# included, does, as the CLI reads it. The runtime route reads none of them.
 CHAT_ROUTING_ENV = {
-    "M365_SCENARIO": None,
-    "M365_LICENSE_TYPE": None,
-    "M365_TRANSPORT": "chathub",
-    "M365_WORK_IQ": "0",
-    "M365_TURN_CHUNK_BYTES": None,
-    "M365_MAX_TURN_PARTS": None,
-    "M365_COPILOT_API_PROXY": None,
+    "M365_SCENARIO": (),
+    "M365_LICENSE_TYPE": (),
+    "M365_TRANSPORT": ("", "chathub"),
+    "M365_WORK_IQ": ("0",),
+    "M365_TURN_CHUNK_BYTES": (),
+    "M365_MAX_TURN_PARTS": (),
+    "M365_COPILOT_API_PROXY": ("",),
 }
 NEXT_ROLE = {
     "landscape": "construction",
@@ -213,6 +214,23 @@ def _check_one_turn(catalog, selection, wire):
         )
 
 
+def _proxy_on_record(url):
+    """A proxy URL as the intent records it: scheme, host and path, never credentials."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError as error:
+        raise M365ResearchError(
+            "M365_COPILOT_API_PROXY is not a valid URL; unset it for this launch."
+        ) from error
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise M365ResearchError(
+            "M365_COPILOT_API_PROXY must be an absolute http(s) URL; unset it for this launch."
+        )
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, "", "")
+    )
+
+
 def _chat_env(accepted):
     """The Chat routing variables set here, each of which must be accepted by name."""
     unknown = sorted(set(accepted) - set(CHAT_ROUTING_ENV))
@@ -221,15 +239,13 @@ def _chat_env(accepted):
             "Unknown --accept-chat-env name: " + ", ".join(unknown) + "."
         )
     present = {}
-    for name, default in CHAT_ROUTING_ENV.items():
-        value = os.environ.get(name, "").strip()
-        if value and value.lower() != default:
-            if name == "M365_COPILOT_API_PROXY":
-                parts = urllib.parse.urlsplit(value)
-                value = urllib.parse.urlunsplit(
-                    parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1])
-                )
-            present[name] = value
+    for name, harmless in CHAT_ROUTING_ENV.items():
+        raw = os.environ.get(name)
+        if raw is None or raw.strip().lower() in harmless:
+            continue
+        present[name] = (
+            _proxy_on_record(raw.strip()) if name == "M365_COPILOT_API_PROXY" else raw
+        )
     refused = sorted(set(present) - set(accepted))
     if refused:
         raise M365ResearchError(

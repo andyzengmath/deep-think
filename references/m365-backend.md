@@ -83,9 +83,11 @@ model: GPT-6.3 Astra doesn't reason on the included one), `M365_TRANSPORT` and
 `M365_TURN_CHUNK_BYTES` and `M365_MAX_TURN_PARTS` (whether a long packet goes
 whole), and `M365_COPILOT_API_PROXY` (another proxy, whose version decides
 whether `--effort` reaches the model at all). A Chat launch refuses before its
-intent while any of them is set to other than the CLI's default.
-`--accept-chat-env NAME` accepts one, and the intent records each accepted
-value (a proxy URL without its credentials). The runtime route reads none of
+intent while any of them is set to other than the CLI's default; an empty
+value counts as set where the CLI reads it so (`M365_TURN_CHUNK_BYTES=` still
+splits the packet). `--accept-chat-env NAME` accepts one, and the intent
+records each accepted value; a proxy URL must be absolute http(s) and is
+recorded as scheme, host and path only. The runtime route reads none of
 them. A Chat packet longer than the row's `one_turn_chars` (GPT-6.3 Astra:
 2.6M characters) would go up in parts the model works from a summary of, so
 `prepare` and `launch` refuse it: split the action, or select a runtime model.
