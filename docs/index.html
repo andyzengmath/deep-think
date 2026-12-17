@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Think · Follow one research action</title>
+<meta name="description" content="Step through one research action's records in four scenarios, and see which Astra or Fable model runs on your host or M365 account.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #020617; --panel: #0b1022; --panel-2: #111a2e; --line: #334155; --line-2: #475569;
+  --text: #f8fafc; --body: #cbd5e1; --muted: #94a3b8; --faint: #64748b;
+  --green: #86efac; --green-deep: #10231f; --green-line: #3b8463;
+  --blue: #93c5fd; --blue-deep: #11203a; --blue-line: #365988;
+  --violet: #c4b5fd; --violet-deep: #1b1733; --violet-line: #635389;
+  --amber: #fcd34d; --amber-deep: #241c13; --amber-line: #77532c;
+  --rose: #fda4af; --rose-deep: #2a1418; --rose-line: #9f4b57;
+  --display: "Fraunces", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); color-scheme: dark; }
+body {
+  margin: 0; color: var(--body); font: 16px/1.6 var(--sans); min-height: 100vh;
+  background:
+    radial-gradient(1100px 560px at 90% -12%, rgba(134, 239, 172, .07), transparent 60%),
+    radial-gradient(900px 520px at -12% 36%, rgba(196, 181, 253, .06), transparent 60%),
+    radial-gradient(circle at 1px 1px, #1e293b 1px, transparent 1.2px) 0 0 / 18px 18px,
+    var(--bg);
+}
+a { color: var(--green); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--text); }
+code { font: 500 .92em var(--mono); color: var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px; }
+.label { font: 600 12px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.reveal { opacity: 0; transform: translateY(14px); animation: rise .8s cubic-bezier(.2, .8, .2, 1) forwards; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .reveal { animation: none; opacity: 1; transform: none; } * { transition: none !important; animation: none !important; } }
+
+header.masthead { padding: 56px 0 26px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 40px; align-items: end; }
+.kicker { display: flex; align-items: center; gap: 10px; color: var(--green); }
+.kicker i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 14px var(--green); }
+h1 { font: 400 clamp(40px, 5.4vw, 72px)/1.02 var(--display); letter-spacing: -.02em; color: var(--text); margin: 18px 0 0; }
+h1 em { color: var(--green); font-style: italic; }
+.lede { margin: 0; font-size: 17px; }
+.lede strong { color: var(--text); font-weight: 600; }
+nav.links { margin-top: 14px; font: 500 13px var(--mono); letter-spacing: .04em; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+
+.panel { background: rgba(11, 16, 34, .92); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .9); }
+main > .panel + .panel, main > .panel + .cards { margin-top: 22px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; padding: 22px 24px 0; }
+.head h2 { font: 400 34px/1.1 var(--display); color: var(--text); margin: 10px 0 0; letter-spacing: -.01em; }
+
+button { font: 600 13px var(--mono); letter-spacing: .05em; color: var(--text); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 14px; cursor: pointer; transition: background .2s, border-color .2s, color .2s; }
+button:hover { border-color: var(--green-line); }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary { background: var(--green); color: #052e16; border-color: var(--green); }
+.seg { display: inline-flex; padding: 4px; gap: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 8px 14px; }
+.seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: 500 13px var(--sans); letter-spacing: 0; border-radius: 99px; padding: 7px 14px; background: transparent; color: var(--body); border-color: var(--line); }
+.chip[aria-pressed="true"] { background: var(--green-deep); border-color: var(--green-line); color: var(--text); }
+
+/* Lifecycle */
+.scenarios { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; padding: 18px 24px 0; }
+.pipeline { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 20px 24px 6px; }
+.rail { position: absolute; left: 8.333%; right: 8.333%; top: 35px; height: 2px; background: var(--line); }
+.rail i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--green-line), var(--green)); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+.packet { position: absolute; top: 25px; left: 8.333%; width: 22px; height: 22px; margin-left: -11px; border-radius: 6px; background: var(--green); box-shadow: 0 0 20px rgba(134, 239, 172, .7); transform: rotate(45deg); transition: left .6s cubic-bezier(.2, .8, .2, 1), background .4s, box-shadow .4s; z-index: 2; }
+.packet.warn { background: var(--amber); box-shadow: 0 0 20px rgba(252, 211, 77, .6); }
+.packet.fail { background: var(--rose); box-shadow: 0 0 20px rgba(253, 164, 175, .6); }
+.packet.info { background: var(--blue); box-shadow: 0 0 20px rgba(147, 197, 253, .6); }
+.station { position: relative; z-index: 1; display: grid; justify-items: center; text-align: center; padding: 0 6px; }
+.station .num { font: 600 10.5px var(--mono); letter-spacing: .14em; color: var(--faint); }
+.station .dot { width: 16px; height: 16px; margin: 8px 0 12px; border-radius: 50%; background: var(--panel); border: 2px solid var(--line-2); transition: all .4s; }
+.station .name { font: 600 15px var(--sans); color: var(--muted); transition: color .4s; }
+.station .sub { font: 500 11px var(--mono); letter-spacing: .06em; color: var(--faint); margin-top: 2px; }
+.station.done .dot { background: var(--green-line); border-color: var(--green); }
+.station.done .name { color: var(--body); }
+.station.active .name { color: var(--text); }
+.station.active .num { color: var(--green); }
+.station.warn .num { color: var(--amber); }
+.station.fail .num { color: var(--rose); }
+
+.cycle { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; padding: 14px 24px 0; }
+.story { padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: rgba(17, 26, 46, .55); border-left: 3px solid var(--green); transition: border-color .4s; min-width: 0; display: flex; flex-direction: column; }
+.story.warn { border-left-color: var(--amber); }
+.story.fail { border-left-color: var(--rose); }
+.story.info { border-left-color: var(--blue); }
+.story h3 { font: 400 30px/1.12 var(--display); color: var(--text); margin: 10px 0 8px; letter-spacing: -.01em; }
+.story p { margin: 0; }
+.cmd { margin-top: 16px; font: 500 13px/1.6 var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd::before { content: "$ "; color: var(--green); }
+.cmd.host::before { content: "› "; color: var(--violet); }
+.rule { margin-top: auto; padding-top: 18px; display: grid; gap: 6px; }
+.rule .label { color: var(--green); }
+.story.warn .rule .label { color: var(--amber); }
+.story.fail .rule .label { color: var(--rose); }
+.story.info .rule .label { color: var(--blue); }
+.rule p { font: 400 19px/1.35 var(--display); font-style: italic; color: var(--text); padding-top: 12px; border-top: 1px solid var(--line); }
+
+.records { border: 1px solid var(--line); border-radius: 16px; background: rgba(2, 6, 23, .55); padding: 16px 16px 14px; min-width: 0; }
+.records .path { font: 500 12px var(--mono); color: var(--faint); margin: 6px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.files { display: grid; gap: 6px; }
+.file { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); color: var(--body); font: 500 13px var(--mono); letter-spacing: 0; }
+.file .ico { width: 14px; height: 18px; border-radius: 3px; border: 1.5px solid var(--line-2); }
+.file .nm { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .note { color: var(--faint); font-size: 11.5px; }
+.file.new { border-color: var(--green-line); animation: arrive .9s ease-out; }
+.file.new .note { color: var(--green); }
+.file.new .ico { border-color: var(--green); }
+.file.outside { border-style: dashed; }
+.file[aria-pressed="true"] { background: var(--blue-deep); border-color: var(--blue-line); }
+@keyframes arrive { from { opacity: 0; transform: translateX(14px); background: var(--green-deep); } }
+.empty-files { color: var(--faint); font-size: 14px; padding: 10px 2px; }
+pre.snippet { margin: 10px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font: 500 12.5px/1.55 var(--mono); color: var(--body); overflow: auto; max-height: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ledger { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 16px 24px 0; }
+.ledger div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: rgba(17, 26, 46, .45); transition: border-color .4s, background .4s; }
+.ledger b { display: block; font: 600 15px var(--sans); color: var(--text); margin-top: 6px; }
+.ledger div[data-tone="ok"] { border-color: var(--green-line); }
+.ledger div[data-tone="warn"] { border-color: var(--amber-line); background: var(--amber-deep); }
+.ledger div[data-tone="fail"] { border-color: var(--rose-line); background: var(--rose-deep); }
+.ledger div[data-tone="hold"] b { color: var(--violet); }
+.ledger-note { padding: 8px 24px 0; margin: 0; font-size: 13px; color: var(--faint); }
+.player { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 16px 24px 22px; }
+.pips { display: flex; gap: 6px; }
+.pips button { width: 34px; padding: 7px 0; font-size: 12px; }
+.pips button[aria-current="step"] { background: var(--green-deep); border-color: var(--green-line); color: var(--green); }
+
+/* Picker */
+.picker-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; padding: 18px 24px 24px; }
+.inputs { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.inputs .presets { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inputs .presets .label { margin-right: 4px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(17, 26, 46, .55); transition: opacity .3s, border-color .3s; }
+.row.off .m, .row.off .t { opacity: .55; }
+.row .m { font: 600 15px var(--sans); color: var(--text); }
+.row .t { font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+.row .t.chat { color: var(--violet); }
+.row .t.runtime { color: var(--blue); }
+.toggles { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.tog { font: 600 12px var(--mono); padding: 6px 10px; border-radius: 8px; background: transparent; color: var(--muted); border-color: var(--line); }
+.tog[aria-pressed="true"] { background: var(--green-deep); border-color: var(--green-line); color: var(--green); }
+.selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.selects label { display: grid; gap: 6px; }
+select { font: 600 13px var(--mono); color: var(--text); background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.result { border: 1px solid var(--green-line); border-radius: 16px; padding: 18px 18px 16px; background: linear-gradient(180deg, rgba(16, 35, 31, .9), rgba(11, 16, 34, .9)); align-self: start; transition: border-color .4s; min-width: 0; }
+.result.refused { border-color: var(--rose-line); background: linear-gradient(180deg, rgba(42, 20, 24, .9), rgba(11, 16, 34, .9)); }
+.result .big { font: 400 34px/1.1 var(--display); color: var(--text); margin: 8px 0 4px; }
+.result.refused .big { color: var(--rose); }
+.result .sub { font: 500 13px var(--mono); color: var(--green); }
+.result.refused .sub { color: var(--body); font: 400 14px/1.5 var(--sans); }
+.trail { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; }
+.trail li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; font-size: 14px; align-items: start; }
+.trail li .mk { font: 700 13px/1.5 var(--mono); text-align: center; }
+.trail li.win .mk { color: var(--green); }
+.trail li.no .mk { color: var(--rose); }
+.trail li.skip .mk { color: var(--muted); }
+.trail li.unk .mk { color: var(--amber); }
+.trail li b { color: var(--text); font-weight: 600; }
+.result .cmd { margin-top: 14px; font-size: 12px; }
+
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.cards .panel { padding: 20px 22px; }
+.cards h3 { font: 400 22px/1.2 var(--display); color: var(--text); margin: 10px 0 6px; }
+.cards p { margin: 0; font-size: 14px; }
+footer { padding: 34px 0 48px; font-size: 13px; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 980px) {
+  header.masthead, .cycle, .picker-body, .cards { grid-template-columns: 1fr; }
+  .ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .station .sub { display: none; }
+  .station .name { font-size: 12.5px; }
+  .selects { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 620px) {
+  .station .name { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div class="reveal">
+      <div class="kicker label"><i></i>Deep Think · interactive</div>
+      <h1>Follow one research action, <em>packet to receipt.</em></h1>
+    </div>
+    <div class="reveal" style="animation-delay:.12s">
+      <p class="lede">Pick a backend and a scenario, then step through the records one action leaves. Below, set a catalog and see <strong>which model runs</strong>.</p>
+      <nav class="links" aria-label="Related pages">
+        <a href="https://github.com/andyzengmath/deep-think">Repository</a>
+        <a href="https://github.com/andyzengmath/deep-think#models">Models</a>
+        <a href="https://andyzengmath.github.io/proof-search/">Proof Search explorer</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel reveal" id="lifecycle" style="animation-delay:.2s" aria-label="Research lifecycle">
+      <div class="head">
+        <div><div class="label">One research action · example</div><h2>What every run leaves behind</h2></div>
+        <div class="seg" id="backendSeg" aria-label="Backend">
+          <button data-backend="native" aria-pressed="true">Native</button>
+          <button data-backend="m365" aria-pressed="false">M365</button>
+        </div>
+      </div>
+      <div class="scenarios">
+        <div class="chips" id="scenarioChips" aria-label="Scenario"></div>
+      </div>
+      <div class="pipeline" id="pipeline" aria-hidden="true"><div class="rail"><i id="railFill"></i></div><div class="packet" id="packet"></div></div>
+      <div class="cycle">
+        <div class="story" id="story" aria-live="polite">
+          <div class="label" id="storyKicker"></div>
+          <h3 id="storyTitle"></h3>
+          <p id="storyText"></p>
+          <div class="cmd" id="storyCmd"></div>
+          <div class="rule" id="storyRule"><span class="label">The rule</span><p id="storyRuleText"></p></div>
+        </div>
+        <div class="records">
+          <div class="label">Records on disk</div>
+          <div class="path" id="recPath"></div>
+          <div class="files" id="files"></div>
+          <pre class="snippet" id="snippet" aria-label="Selected record"></pre>
+        </div>
+      </div>
+      <div class="ledger" id="ledger"></div>
+      <p class="ledger-note">Four separate records. A delivered answer never changes the other three by itself.</p>
+      <div class="player">
+        <button id="prev" aria-label="Previous step">◀</button>
+        <button id="play" class="primary" aria-label="Play the scenario">▶ Play</button>
+        <button id="next" aria-label="Next step">▶</button>
+        <div class="pips" id="pips"></div>
+      </div>
+    </section>
+
+    <section class="panel reveal" id="picker" style="animation-delay:.3s" aria-label="Model selection">
+      <div class="head">
+        <div><div class="label">Model selection · simulator</div><h2>Which model runs?</h2></div>
+        <div class="seg" id="pickerSeg" aria-label="Where it runs">
+          <button data-picker="native" aria-pressed="true">Native host</button>
+          <button data-picker="m365" aria-pressed="false">M365</button>
+        </div>
+      </div>
+      <div class="picker-body">
+        <div class="inputs" id="nativeInputs"></div>
+        <div class="inputs" id="m365Inputs" hidden></div>
+        <div class="result" id="result" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="cards">
+      <div class="panel reveal" style="animation-delay:.36s"><div class="label">Preparing isn't research</div><h3>Freeze first, call once.</h3><p>Prepare hashes every source and makes no model call. Each launch is one authorized call.</p></div>
+      <div class="panel reveal" style="animation-delay:.42s"><div class="label">Unknown isn't safe to retry</div><h3>Reconcile, don't rerun.</h3><p>A lost receipt stays unknown until the original run is found. A second call could duplicate paid work.</p></div>
+      <div class="panel reveal" style="animation-delay:.48s"><div class="label">Delivered isn't accepted</div><h3>The proof is checked separately.</h3><p>A receipt shows what ran and what came back. Acceptance happens in the proof graph.</p></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Example records with shortened hashes. The simulator mirrors the selection rules in <code>native_research.py</code> and <code>m365_research.py</code>.</span>
+    <span><a href="https://github.com/andyzengmath/deep-think">deep-think</a> · <a href="https://github.com/andyzengmath/proof-search">proof-search</a></span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const J = value => JSON.stringify(value, null, 2);
+const RID = "7f3c0b2e-5d1a-4c8e-9b27-0e6f4a1d93c2";
+const SHORT = "7f3c0b2e…";
+
+/* ---------- Lifecycle ---------- */
+const STATIONS = {
+  native: [["select", "Select", "host catalog"], ["prepare", "Prepare", "freeze packet"], ["run", "Delegate", "host runs Astra"], ["bind", "Attach", "bind agent ID"], ["deliver", "Complete", "archive answer"], ["check", "Check", "coordinator"]],
+  m365: [["select", "Diagnose", "live catalog"], ["prepare", "Prepare", "freeze packet"], ["run", "Launch", "one call"], ["bind", "Bind", "launch receipt"], ["deliver", "Collect", "archive result"], ["check", "Assess", "local disposition"]]
+};
+const ROOT = { native: "deep-think-transcripts/<project>/native/requests/" + SHORT + "/", m365: "deep-think-transcripts/<project>/m365/requests/" + SHORT + "/" };
+const SEL = {
+  native: { host: "copilot-cli", model: "gpt-6.3-astra", reasoning_effort: "max", context_tier: "long_context" },
+  m365: { host: "m365", backend: "chat", model: "gpt-6.3-astra", reasoning_effort: "max", effort_control: "thinking_level" }
+};
+const PREPARE_FILES = { native: ["request.json", "input.md", "packet.md", "sources/S0001.md"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.md"] };
+const LAUNCH_FILES = { native: ["launch.json"], m365: ["intent.json", "attempt.json", "launch.json"] };
+const DELIVER_FILES = { native: ["answer.md", "handoff.json", "completion.json"], m365: ["answer.md", "delivery.json", "completion.json"] };
+const PREPARE_CMD = { native: "python deep_think.py prepare --root ROOT --project SLUG --action-id uniform-bound --input-revision 12 --role construction --source proof.md", m365: "python deep_think.py m365 prepare --root ROOT --project SLUG --catalog m365-catalog.json --action-id uniform-bound --input-revision 12 --role construction --source proof.md" };
+const PREPARE_STEP = { at: "prepare", tone: "ok", title: "Freeze the evidence.", rule: "Sources go in whole: a summary can't stand in for a missing proof.", text: "Complete sources and visible history, hashed and sealed. Zero model calls.",
+  cmd: PREPARE_CMD, files: PREPARE_FILES, state: { delivery: ["Prepared", ""] } };
+const DELIVER_STEP = {
+  at: "deliver", tone: "ok", title: "Read that same run.", rule: "Requested and observed settings stay apart. Unknown stays null.",
+  text: { native: "Archive the worker's full answer and its handoff, bound to the attached ID.", m365: "Archive the answer from the launch reply. No second model call." },
+  cmd: { native: "python deep_think.py complete --request " + SHORT + " --answer answer.md --handoff handoff.json", m365: "python deep_think.py m365 collect --request " + SHORT },
+  files: DELIVER_FILES, state: { delivery: ["Delivered", "ok"], acceptance: ["Not assessed", "hold"] }
+};
+const SCENARIOS = [
+  { id: "clean", name: "Clean run", role: "construction", steps: [
+    { at: "select", tone: "ok", title: "Check what's on offer.", rule: "Selection reads what is advertised. It never sends a prompt to find out.",
+      text: { native: "Read the host's catalog: the newest Astra at its highest effort.", m365: "Read the live catalog and model selector. Metadata only, no inference." },
+      cmd: { native: "python deep_think.py select --catalog host-catalog.json", m365: "python deep_think.py m365 diagnose --output m365-catalog.json" },
+      files: { native: [], m365: [] }, state: {} },
+    PREPARE_STEP,
+    { at: "run", tone: "ok", title: "One worker, one packet.", rule: { native: "Without a recorded ID, launch is unknown, never \"not started\".", m365: "The intent is written before the call, so a crash can't hide a dispatch." },
+      text: { native: "Your host runs one Astra worker on packet.md: the only model call. Launch stays unknown until its ID is attached.", m365: "Launch records its intent before the call, then dispatches exactly once." },
+      cmd: { native: "host: run one gpt-6.3-astra worker (max, long context) on packet.md", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      files: { native: [], m365: ["intent.json", "attempt.json"] },
+      state: { delivery: { native: ["Launch unknown", "warn"], m365: ["Dispatched", ""] } } },
+    { at: "bind", tone: "ok", title: "Bind the real identity.", rule: "IDs come from the service, never from the model's own report.",
+      text: { native: "Attach the agent ID the host actually returned.", m365: "Chat answers in the launch reply and exposes no task ID, so none is invented. A runtime run binds its task and message IDs." },
+      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "launch.json is written by the same launch" },
+      files: { native: ["launch.json"], m365: ["launch.json"] }, state: { delivery: ["Launched", ""] } },
+    DELIVER_STEP,
+    { at: "check", tone: "info", title: "Delivered isn't accepted.", rule: "Only the proof check can accept a theorem.",
+      text: { native: "The coordinator checks the argument and records the episode in the proof graph.", m365: "Record a local disposition, then check the argument in the proof graph." },
+      cmd: { native: "proof-search: append the episode, validate, commit, push", m365: "python deep_think.py m365 assess --request " + SHORT + " --assessment-file assessment.json" },
+      files: { native: ["research-graph.json"], m365: ["assessment.json", "research-graph.json"] },
+      state: { coordinator: ["Continue", "ok"], acceptance: ["Pending proof check", "hold"] } }
+  ] },
+  { id: "lost", name: "Lost receipt", role: "construction", steps: [
+    PREPARE_STEP,
+    { at: "run", tone: "warn", title: "The receipt never arrives.", rule: "A timeout says nothing about whether the run started.",
+      text: { native: "The worker started, but the caller lost the ID it returned.", m365: "The local call timed out. Did M365 answer?" },
+      cmd: { native: "host: run one gpt-6.3-astra worker on packet.md", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      files: { native: [], m365: ["intent.json", "attempt.json"] }, state: { delivery: ["Unknown", "warn"] } },
+    { at: "run", tone: "warn", title: "Don't launch again.", rule: "One pending request blocks new preparation in this project.",
+      text: "Unknown isn't safe to retry: a second call could duplicate paid work. New preparation is refused while this request is pending.",
+      cmd: { native: "python deep_think.py status --root ROOT --project SLUG   # prepared_or_launch_unknown", m365: "python deep_think.py m365 status --root ROOT --project SLUG   # launch unknown" },
+      files: { native: [], m365: [] }, state: { delivery: ["Unknown · guarded", "warn"] } },
+    { at: "bind", tone: "ok", title: "Reconcile the original.", rule: "An ambiguous match stays unknown.",
+      text: { native: "Find the one matching run in the host's history, then attach its ID. An ambiguous match stays unknown.", m365: "Bind operator evidence that names this exact request and packet." },
+      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 reconcile --request " + SHORT + " --evidence-file evidence.json --reason \"matched in M365 history\"" },
+      files: { native: ["launch.json"], m365: ["private/reconciliation.json", "launch.json"] }, state: { delivery: ["Launched", ""] } },
+    DELIVER_STEP
+  ] },
+  { id: "context", name: "Context lost", role: "construction", steps: [
+    PREPARE_STEP,
+    { at: "bind", tone: "ok", title: "The run starts normally.", rule: "Each launch is one authorized call.",
+      text: { native: "One worker, attached by its real ID.", m365: "One authorized call, with its receipt." },
+      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      files: LAUNCH_FILES, state: { delivery: ["Launched", ""] } },
+    { at: "deliver", tone: "fail", title: "The worker lost context.", rule: "Lost context blocks admission, whatever the answer says.",
+      text: "Its delivery report says part of the packet fell out of context. That answer can't be admitted.",
+      cmd: { native: "python deep_think.py record-failure --request " + SHORT + " --outcome context_lost --reason \"lost part of S0001\" --evidence-file report.txt", m365: "python deep_think.py m365 collect --request " + SHORT },
+      files: { native: ["failure-evidence.txt", "failure.json"], m365: ["failure.json"] },
+      state: { delivery: ["Context lost", "fail"], acceptance: ["No verdict", ""] } },
+    { at: "check", tone: "info", title: "A failed run, not a disproof.", rule: "An operational failure carries no mathematical verdict.",
+      text: "No mathematical verdict either way. Narrow the action and prepare a new request; the old records stay.",
+      cmd: { native: "python deep_think.py prepare ... --action-id uniform-bound-part-1   # a new request", m365: "python deep_think.py m365 prepare ... --action-id uniform-bound-part-1   # a new request" },
+      files: { native: [], m365: [] }, state: { coordinator: ["Replan", "warn"], acceptance: ["No verdict", ""] } }
+  ] },
+  { id: "audit", name: "Audit finds a gap", role: "audit", steps: [
+    { at: "prepare", tone: "ok", title: "Freeze the candidate and its scopes.", rule: "Independent context excludes earlier assignments and favorable verdicts.",
+      text: "A fresh audit gets the exact candidate, the full premises, and named scopes. Never an earlier verdict.",
+      cmd: { native: "python deep_think.py prepare ... --role audit --context-mode independent --source candidate.md --source lemmas.md", m365: "python deep_think.py m365 prepare ... --role audit --candidate-file candidate.md --scope SCOPE-1 --scope SCOPE-2 --context-mode independent" },
+      files: { native: ["request.json", "input.md", "packet.md", "sources/S0001.md", "sources/S0002.md"], m365: ["request.json", "input.md", "packet.md", "wire.md", "sources/S0001.md", "sources/S0002.md"] },
+      state: { delivery: ["Prepared", ""] } },
+    { at: "bind", tone: "ok", title: "A fresh worker, not the constructor.", rule: "A follow-up to the constructor is self-review, not an audit.",
+      text: "An independent reviewer reads the frozen candidate cold.",
+      cmd: { native: "python deep_think.py attach --request " + SHORT + " --agent-id audit-uniform-bound-r12", m365: "python deep_think.py m365 launch --request " + SHORT + " --authorize-m365" },
+      files: LAUNCH_FILES, state: { delivery: ["Launched", ""] } },
+    { at: "deliver", tone: "ok", title: "Every scope gets a grade.", rule: "Findings override clean grades. A gap doesn't disprove the theorem.",
+      text: "SCOPE-1: no defects. SCOPE-2: the uniform-limit step has a gap.",
+      cmd: DELIVER_STEP.cmd, files: DELIVER_FILES,
+      state: { delivery: ["Delivered", "ok"], review: ["1 gap · SCOPE-2", "warn"], acceptance: ["Not assessed", "hold"] } },
+    { at: "check", tone: "warn", title: "Name the repair.", rule: "A changed proof can't inherit a clean review.",
+      text: "The coordinator records a named repair obligation. The changed proof will need a fresh audit.",
+      cmd: { native: "proof-search: dispute the claim and record the obligation", m365: "python deep_think.py m365 assess --request " + SHORT + " --assessment-file assessment.json" },
+      files: { native: ["research-graph.json"], m365: ["assessment.json", "research-graph.json"] },
+      state: { coordinator: ["Repair", "warn"], acceptance: ["Blocked by the gap", "fail"] } }
+  ] }
+];
+const LEDGER = [["delivery", "Delivery"], ["review", "Model review"], ["coordinator", "Coordinator"], ["acceptance", "Mathematical acceptance"]];
+
+function pick(value, backend) {
+  return value && typeof value === "object" && !Array.isArray(value) && (backend in value) ? value[backend] : value;
+}
+function snippet(name, backend, scenario) {
+  const audit = scenario.id === "audit";
+  const action = audit ? "audit-uniform-bound" : "uniform-bound";
+  const sources = audit ? ["S0001", "S0002"] : ["S0001"];
+  const agent = audit ? "audit-uniform-bound-r12" : "uniform-bound-r12";
+  switch (name) {
+    case "request.json": return J(Object.assign(
+      { format: backend === "native" ? "deep-think-native-v1" : "deep-think-m365-v1", request_id: RID, action_id: action, input_revision: 12 },
+      backend === "m365" ? { profile: "ensemble-ultra" } : {},
+      { role: scenario.role, context_mode: audit ? "independent" : "continue", selection: SEL[backend] },
+      audit && backend === "m365" ? { candidate_sha256: "9a0f2b61…", scopes: ["SCOPE-1", "SCOPE-2"] } : {},
+      { packet_sha256: "3e9a41c0…" }, backend === "m365" ? { wire_sha256: "b1c07d9e…" } : {}));
+    case "input.md": return audit
+      ? "# Assignment\nAudit the candidate proof of the uniform bound.\nScopes: SCOPE-1 compactness use, SCOPE-2 uniform limit.\nGrade each scope: no_defects, defects, or inconclusive."
+      : "# Assignment\nBound the oscillation uniformly in time.\nScope: λ in (0, 1), the same witness as the compactness lemma.\nStop when: proved, refuted, or the gap is named.";
+    case "packet.md": return "[worker instructions: you are not a proof oracle]\n[" + sources.join(", ") + ": complete source bodies, sha256-bound]\n[visible history since the last checkpoint, in full]\n[the active task, last]\n[required: ## Delivery report with one JSON block]";
+    case "wire.md": return "The exact bytes M365 receives: packet.md plus the\ndelivery-report contract, sent with --verbatim-stdin\nso whitespace and line endings can't change.";
+    case "sources/S0001.md": return audit ? "candidate.md, frozen byte for byte\nsha256 9a0f2b61…" : "proof.md, frozen byte for byte\nsha256 52d1e8a3…";
+    case "sources/S0002.md": return "lemmas.md: the full premises, frozen\nsha256 c47b0e19…";
+    case "intent.json": return J({ request_id: RID, local_invocation_id: "c8d2f6a1-…", authorized_calls: 1, wire_sha256: "b1c07d9e…",
+      args: ["generate", "--backend", "chat", "-m", "gpt-6.3-astra", "--effort", "max", "--strict-selection", "--stdin", "--verbatim-stdin", "-o", "json"] });
+    case "attempt.json": return J(scenario.id === "lost"
+      ? { request_id: RID, local_outcome: "timeout", exit_code: null }
+      : { request_id: RID, local_outcome: "returned", exit_code: 0 });
+    case "launch.json": return backend === "native"
+      ? J({ request_id: RID, packet_sha256: "3e9a41c0…", agent_id: agent })
+      : J(Object.assign({ request_id: RID, backend: "chat", agent_id: null, message_id: null },
+          scenario.id === "lost"
+            ? { reported_model: null, reported_effort: null, reconciliation_reason: "matched in M365 history", identity_provenance: "operator-bound service evidence; not model self-identification" }
+            : { reported_model: "gpt-6.3-astra", reported_effort: "max", settings_provenance: "CLI requested/effective settings; not provider telemetry" }));
+    case "private/reconciliation.json": return J({ request_id: RID, packet_sha256: "3e9a41c0…", source: "operator export of the original M365 reply" });
+    case "answer.md": return audit
+      ? "# Deep Think Result\nA review, not an accepted theorem.\n\nSCOPE-1 (no defects): compactness applies as stated.\nSCOPE-2 (defects): the limit is taken before uniformity\nis shown. Location: step 4.\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }"
+      : "# Deep Think Result\nA candidate, not an accepted theorem.\n\nClaim: sup over t of osc u(t) is at most C(λ).\nProof: ...\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }";
+    case "handoff.json": return J({ request_id: RID, delivery_status: "completed", read_complete: true, context_loss: false, observed_model: null, observed_effort: null });
+    case "delivery.json": return J(Object.assign({ request_id: RID, packet_sha256: "3e9a41c0…", read_complete: true, context_loss: false, source_ids: sources },
+      audit ? { review: { candidate_sha256: "9a0f2b61…", scopes: [{ id: "SCOPE-1", grade: "no_defects" }, { id: "SCOPE-2", grade: "defects" }], gaps: [{ scope_id: "SCOPE-2", location: "step 4", issue: "limit taken before uniformity" }] } } : {}));
+    case "completion.json": return backend === "native"
+      ? J({ request_id: RID, agent_id: agent, status: "delivered", mathematical_acceptance: "not_assessed",
+          observed_model: null, observed_effort: null, usage: null, context_evidence: "worker/operator attestation; not independent runtime telemetry" })
+      : J({ request_id: RID, status: "delivered", requested: { model: "gpt-6.3-astra", reasoning_effort: "max" }, observed_model: null, observed_effort: null, mathematical_acceptance: "not_assessed" });
+    case "failure.json": return backend === "native"
+      ? J({ request_id: RID, outcome: "context_lost", reason: "lost part of S0001", agent_id: agent, evidence_sha256: "e3b4c2d1…", mathematical_verdict: null })
+      : J({ request_id: RID, status: "context_lost", reason: "Worker reported context loss; no mathematical verdict.", evidence: "private/launch.stdout", mathematical_verdict: null });
+    case "failure-evidence.txt": return "Worker delivery report:\n  read_complete: false\n  context_loss: true\n  note: lost the middle of S0001 after compaction";
+    case "assessment.json": return J(audit
+      ? { request_id: RID, candidate_sha256: "9a0f2b61…", disposition: "repair", repair_obligation: "uniform-limit-step", rationale: "SCOPE-2 takes the limit before proving uniformity." }
+      : { request_id: RID, disposition: "continue", rationale: "Complete within scope; check it in the graph next." });
+    case "research-graph.json": return J({ revision: 13, events: ["…", { kind: "episode", action_id: action,
+      summary: audit ? "Audit found a gap in SCOPE-2; claim disputed, repair named." : "Candidate delivered; proof check pending.", evidence_refs: ["E-" + action + "-r12"] }] });
+    default: return "";
+  }
+}
+const NOTES = { "request.json": "sealed", "input.md": "full input", "packet.md": "sha256 3e9a…", "wire.md": "exact bytes", "sources/S0001.md": "frozen", "sources/S0002.md": "frozen",
+  "intent.json": "before the call", "attempt.json": "local outcome", "launch.json": "identity", "private/reconciliation.json": "evidence", "answer.md": "full answer", "handoff.json": "worker report",
+  "delivery.json": "report", "completion.json": "receipt", "failure.json": "receipt", "failure-evidence.txt": "evidence", "assessment.json": "disposition", "research-graph.json": "proof graph" };
+
+let backend = "native", scenarioIndex = 0, step = 0, chosenFile = null, timer = null;
+const chipsEl = $("scenarioChips");
+SCENARIOS.forEach((s, i) => {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = s.name;
+  b.addEventListener("click", () => { stopPlay(); scenarioIndex = i; step = 0; chosenFile = null; renderCycle(); });
+  chipsEl.appendChild(b);
+});
+$("backendSeg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-backend]"); if (!b) return;
+  backend = b.dataset.backend; chosenFile = null; renderCycle();
+});
+function buildStations() {
+  const pipe = $("pipeline");
+  pipe.querySelectorAll(".station").forEach(n => n.remove());
+  STATIONS[backend].forEach(([key, name, sub], i) => {
+    const d = document.createElement("div");
+    d.className = "station"; d.dataset.key = key;
+    d.innerHTML = `<span class="num">0${i + 1}</span><span class="dot"></span><span class="name">${name}</span><span class="sub">${sub}</span>`;
+    pipe.appendChild(d);
+  });
+}
+function renderCycle() {
+  const sc = SCENARIOS[scenarioIndex];
+  step = Math.max(0, Math.min(sc.steps.length - 1, step));
+  const st = sc.steps[step];
+  document.querySelectorAll("#backendSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.backend === backend)));
+  chipsEl.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === scenarioIndex)));
+  buildStations();
+  const keys = STATIONS[backend].map(s => s[0]);
+  const at = keys.indexOf(st.at);
+  document.querySelectorAll("#pipeline .station").forEach((el, i) => {
+    el.classList.toggle("done", i < at);
+    el.classList.toggle("active", i === at);
+    el.classList.toggle("warn", i === at && st.tone === "warn");
+    el.classList.toggle("fail", i === at && st.tone === "fail");
+  });
+  const packet = $("packet");
+  packet.style.left = ((at + 0.5) / keys.length * 100) + "%";
+  packet.className = "packet " + (st.tone === "ok" ? "" : st.tone);
+  $("railFill").style.width = (at / (keys.length - 1) * 100) + "%";
+
+  $("story").className = "story " + (st.tone === "ok" ? "" : st.tone);
+  $("storyKicker").textContent = `Step ${step + 1} of ${sc.steps.length} · ${STATIONS[backend][at][1]}`;
+  $("storyTitle").textContent = st.title;
+  $("storyText").textContent = pick(st.text, backend);
+  const cmd = $("storyCmd");
+  cmd.textContent = pick(st.cmd, backend);
+  cmd.classList.toggle("host", /^(host|proof-search|launch\.json)/.test(cmd.textContent));
+  const rule = pick(st.rule, backend);
+  $("storyRule").hidden = !rule;
+  $("storyRuleText").textContent = rule || "";
+
+  $("recPath").textContent = ROOT[backend];
+  $("recPath").title = ROOT[backend];
+  const seen = [];
+  sc.steps.slice(0, step + 1).forEach((s, i) => {
+    for (const f of pick(s.files, backend) || []) {
+      const existing = seen.find(x => x.name === f);
+      if (existing) existing.step = i; else seen.push({ name: f, step: i });
+    }
+  });
+  const filesEl = $("files");
+  filesEl.innerHTML = "";
+  if (!seen.length) filesEl.innerHTML = `<div class="empty-files">Nothing written yet. Reading a catalog writes no request records.</div>`;
+  const fresh = seen.filter(f => f.step === step).map(f => f.name);
+  if (!chosenFile || !seen.some(f => f.name === chosenFile)) chosenFile = fresh[fresh.length - 1] || (seen[seen.length - 1] || {}).name || null;
+  for (const f of seen) {
+    const b = document.createElement("button");
+    b.className = "file" + (f.step === step ? " new" : "") + (f.name === "research-graph.json" ? " outside" : "");
+    b.setAttribute("aria-pressed", String(f.name === chosenFile));
+    const label = f.name === "research-graph.json" ? "../../research-graph.json" : f.name;
+    b.innerHTML = `<span class="ico"></span><span class="nm">${label}</span><span class="note">${f.step === step ? "new · " : ""}${NOTES[f.name] || ""}</span>`;
+    b.addEventListener("click", () => {
+      chosenFile = f.name; renderSnippet();
+      filesEl.querySelectorAll(".file").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    });
+    filesEl.appendChild(b);
+  }
+  renderSnippet();
+
+  const state = {};
+  sc.steps.slice(0, step + 1).forEach(s => Object.entries(s.state || {}).forEach(([k, v]) => { state[k] = pick(v, backend); }));
+  $("ledger").innerHTML = LEDGER.map(([k, name]) => {
+    const [value, tone] = state[k] || ["—", ""];
+    return `<div data-tone="${tone}"><span class="label">${name}</span><b>${value}</b></div>`;
+  }).join("");
+
+  const pips = $("pips");
+  pips.innerHTML = "";
+  sc.steps.forEach((_, i) => {
+    const b = document.createElement("button");
+    b.textContent = i + 1;
+    b.setAttribute("aria-label", `Step ${i + 1}`);
+    if (i === step) b.setAttribute("aria-current", "step");
+    b.addEventListener("click", () => { stopPlay(); step = i; chosenFile = null; renderCycle(); });
+    pips.appendChild(b);
+  });
+  $("prev").disabled = step === 0;
+  $("next").disabled = step === sc.steps.length - 1;
+}
+function renderSnippet() {
+  const pre = $("snippet");
+  pre.hidden = !chosenFile;
+  if (chosenFile) pre.textContent = snippet(chosenFile, backend, SCENARIOS[scenarioIndex]);
+}
+function stopPlay() { clearInterval(timer); timer = null; $("play").textContent = "▶ Play"; }
+function advance(delta) { stopPlay(); step += delta; chosenFile = null; renderCycle(); }
+$("play").addEventListener("click", () => {
+  if (timer) { stopPlay(); return; }
+  if (step === SCENARIOS[scenarioIndex].steps.length - 1) { step = 0; chosenFile = null; renderCycle(); }
+  $("play").textContent = "❚❚ Pause";
+  timer = setInterval(() => {
+    step += 1; chosenFile = null; renderCycle();
+    if (step >= SCENARIOS[scenarioIndex].steps.length - 1) stopPlay();
+  }, 2800);
+});
+$("prev").addEventListener("click", () => advance(-1));
+$("next").addEventListener("click", () => advance(1));
+document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("select, textarea, input")) return;
+  const last = SCENARIOS[scenarioIndex].steps.length - 1;
+  if (e.key === "ArrowRight" && step < last) advance(1);
+  if (e.key === "ArrowLeft" && step > 0) advance(-1);
+});
+
+/* ---------- Model picker ---------- */
+const FAMILY = { "gpt-6.3-astra": 3, "gpt-6.2-astra": 2, "gpt-6-astra": 0 };
+const NICE = { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6-astra": "GPT-6 Astra", "claude-fable": "Fable", "fable": "Fable" };
+const NATIVE_PRESETS = {
+  "Copilot CLI today": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["xhigh", "max"], true]],
+  "Ultra offered": [["gpt-6.3-astra", true, ["max", "ultra"], true], ["gpt-6.2-astra", true, ["max"], true], ["gpt-6-astra", false, [], false]],
+  "No 6.3 yet": [["gpt-6.3-astra", false, [], false], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false]],
+  "Only xhigh": [["gpt-6.3-astra", true, ["xhigh"], true], ["gpt-6.2-astra", false, [], false], ["gpt-6-astra", false, [], false]]
+};
+let nativeRows = [], nativePreset = null;
+function loadNative(name) {
+  nativeRows = NATIVE_PRESETS[name].map(([id, advertised, efforts, long]) => ({ id, advertised, efforts: new Set(efforts), long }));
+  nativePreset = name;
+}
+loadNative("Copilot CLI today");
+
+const M365_PRESETS = {
+  "Premium account today": { live: true, rt63: false, rt62: true, chat63: true, chat63max: true, fable: true, fablemax: true, fablert: false },
+  "Selector unreadable": { live: false, rt63: false, rt62: true, chat63: true, chat63max: true, fable: true, fablemax: true, fablert: false },
+  "6.3 not offered": { live: true, rt63: false, rt62: true, chat63: false, chat63max: false, fable: true, fablemax: true, fablert: false },
+  "Runtime adds 6.3": { live: true, rt63: true, rt62: true, chat63: true, chat63max: true, fable: true, fablemax: true, fablert: false },
+  "Fable not offered": { live: true, rt63: false, rt62: true, chat63: true, chat63max: true, fable: false, fablemax: false, fablert: false }
+};
+let m365 = Object.assign({}, M365_PRESETS["Premium account today"]);
+let m365Preset = "Premium account today";
+let profile = "ensemble-ultra", role = "construction", picker = "native";
+
+function toggle(label, on, onClick, disabled) {
+  const b = document.createElement("button");
+  b.className = "tog"; b.textContent = label; b.setAttribute("aria-pressed", String(!!on));
+  if (disabled) b.disabled = true;
+  b.addEventListener("click", onClick);
+  return b;
+}
+function presetBar(names, current, onPick) {
+  const bar = document.createElement("div");
+  bar.className = "presets";
+  bar.innerHTML = `<span class="label">Try</span>`;
+  for (const n of names) {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = n; b.setAttribute("aria-pressed", String(n === current));
+    b.addEventListener("click", () => onPick(n));
+    bar.appendChild(b);
+  }
+  return bar;
+}
+function rowEl(name, tag, tagClass, toggles, off) {
+  const r = document.createElement("div");
+  r.className = "row" + (off ? " off" : "");
+  r.innerHTML = `<div><div class="m">${name}</div><div class="t ${tagClass}">${tag}</div></div>`;
+  const t = document.createElement("div");
+  t.className = "toggles";
+  toggles.forEach(x => t.appendChild(x));
+  r.appendChild(t);
+  return r;
+}
+function renderNativeInputs() {
+  const box = $("nativeInputs");
+  box.innerHTML = "";
+  box.appendChild(presetBar(Object.keys(NATIVE_PRESETS), nativePreset, n => { loadNative(n); renderPicker(); }));
+  const note = document.createElement("div");
+  note.className = "label"; note.textContent = "Your host's catalog";
+  box.appendChild(note);
+  for (const r of nativeRows) {
+    const edit = fn => () => { fn(); nativePreset = null; renderPicker(); };
+    const tg = [toggle(r.advertised ? "advertised" : "not advertised", r.advertised, edit(() => { r.advertised = !r.advertised; }))];
+    for (const e of ["xhigh", "max", "ultra"]) tg.push(toggle(e, r.efforts.has(e), edit(() => { r.efforts.has(e) ? r.efforts.delete(e) : r.efforts.add(e); }), !r.advertised));
+    tg.push(toggle("long context", r.long, edit(() => { r.long = !r.long; }), !r.advertised));
+    box.appendChild(rowEl(NICE[r.id], r.id, "", tg, !r.advertised));
+  }
+}
+function nativeSelect() {
+  const trail = [], cands = [];
+  for (const r of nativeRows) {
+    if (!r.advertised) { trail.push({ r, kind: "no", why: "Not advertised by this host." }); continue; }
+    const effort = ["ultra", "max"].find(e => r.efforts.has(e));
+    if (!effort) { trail.push({ r, kind: "no", why: "No ultra or max. A lower effort is never requested." }); continue; }
+    const c = { r, effort, tier: r.long ? "long_context" : "default" };
+    cands.push(c); trail.push({ r, kind: "cand", c });
+  }
+  if (!cands.length) return { error: "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. Do not substitute Azure, another model family, or a lower effort.", trail };
+  const best = Math.max(...cands.map(c => FAMILY[c.r.id]));
+  const win = cands.find(c => FAMILY[c.r.id] === best);
+  for (const t of trail) if (t.kind === "cand") {
+    if (t.c === win) { t.kind = "win"; t.why = `Selected at ${win.effort}, ${win.tier === "long_context" ? "long context" : "default context"}.`; }
+    else { t.kind = "skip"; t.why = `Offers ${t.c.effort}, but ${NICE[win.r.id]} is newer.`; }
+  }
+  return { win, trail };
+}
+function renderNativeResult() {
+  const res = nativeSelect(), box = $("result");
+  box.classList.toggle("refused", !!res.error);
+  const mark = { win: "✓", no: "✕", skip: "–" };
+  const trail = res.trail.map(t => `<li class="${t.kind}"><span class="mk">${mark[t.kind]}</span><span><b>${NICE[t.r.id]}</b>: ${t.why}</span></li>`).join("");
+  if (res.error) {
+    box.innerHTML = `<div class="label">Refused before any call</div><div class="big">Nothing runs.</div><div class="sub">${res.error}</div><ul class="trail">${trail}</ul>`;
+    return;
+  }
+  const w = res.win;
+  box.innerHTML = `<div class="label">Your host runs</div><div class="big">${NICE[w.r.id]}</div>
+    <div class="sub">effort ${w.effort} · ${w.tier === "long_context" ? "long context" : "default context"}</div>
+    <ul class="trail">${trail}</ul>
+    <div class="cmd">python deep_think.py select --catalog host-catalog.json\n${J({ model: w.r.id, reasoning_effort: w.effort, context_tier: w.tier })}</div>`;
+}
+
+function chatRow(id, offered, maxOn) {
+  if (!m365.live) return { id, efforts: [], control: "unverified", offered: undefined };
+  if (!offered) return { id, efforts: [], control: "not_offered", offered: false };
+  return { id, efforts: maxOn ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"], control: "thinking_level", offered: true };
+}
+function chatMax(row) { return m365.live && row.offered !== false && row.control === "thinking_level" && row.efforts.includes("max"); }
+function m365Select() {
+  const advisory = profile === "ensemble-ultra" && (role === "landscape" || role === "counterexample");
+  const trail = [];
+  if (!advisory) {
+    const runtime = [{ id: "gpt-6.3-astra", listed: m365.rt63 }, { id: "gpt-6.2-astra", listed: m365.rt62 }];
+    const chat = [chatRow("gpt-6.3-astra", m365.chat63, m365.chat63max)];
+    const cands = [];
+    for (const r of runtime) {
+      if (!r.listed) { trail.push({ kind: "no", name: NICE[r.id], route: "runtime", why: "Not in the live runtime catalog at max." }); continue; }
+      const c = { backend: "cowork", id: r.id };
+      cands.push(c); trail.push({ kind: "cand", name: NICE[r.id], route: "runtime", c });
+    }
+    for (const r of chat) {
+      if (chatMax(r)) { const c = { backend: "chat", id: r.id, control: r.control }; cands.push(c); trail.push({ kind: "cand", name: NICE[r.id], route: "Chat", c }); continue; }
+      const why = r.control === "unverified" ? "Unverified: the model selector couldn't be read." : r.control === "not_offered" ? "The live selector doesn't offer it to this account." : "The selector doesn't offer max.";
+      trail.push({ kind: r.control === "unverified" ? "unk" : "no", name: NICE[r.id], route: "Chat", why });
+    }
+    if (!cands.length) return { error: "No advertised Astra 6.3/6.2/6 at max. Do not downgrade effort or substitute another family.", trail };
+    const best = Math.max(...cands.map(c => FAMILY[c.id]));
+    const newer = chat.filter(r => !m365.live && r.control === "unverified" && FAMILY[r.id] > best).map(r => r.id);
+    if (newer.length) {
+      for (const t of trail) if (t.kind === "cand") { t.kind = "skip"; t.why = "Offers max, but a newer version can't be ruled out."; }
+      return { error: `The live model selector couldn't be read, so Chat support for ${newer.join(", ")} is unverified. Re-run diagnose, or pin an older version with --model.`, trail };
+    }
+    let top = cands.filter(c => FAMILY[c.id] === best);
+    if (top.some(c => c.backend === "cowork")) top = top.filter(c => c.backend === "cowork");
+    const win = top[0];
+    for (const t of trail) if (t.kind === "cand") {
+      if (t.c === win) { t.kind = "win"; t.why = win.backend === "cowork" ? "Selected: the runtime enforces max with --strict-selection." : "Selected: the live selector offers max as a thinking level."; }
+      else if (FAMILY[t.c.id] === best) { t.kind = "skip"; t.why = "Same version; the runtime route wins."; }
+      else { t.kind = "skip"; t.why = `Offers max, but ${NICE[win.id]} is newer.`; }
+    }
+    return { win: Object.assign({ effort: "max", control: win.backend === "cowork" ? "live_catalog" : win.control }, win), trail };
+  }
+  if (m365.fablert) {
+    trail.push({ kind: "win", name: "Fable", route: "runtime", why: "Selected at max on the runtime." });
+    return { win: { backend: "cowork", id: "fable", effort: "max", control: "live_catalog" }, trail };
+  }
+  trail.push({ kind: "no", name: "Fable", route: "runtime", why: "Not in the live runtime catalog at max." });
+  const fable = chatRow("claude-fable", m365.fable, m365.fablemax);
+  if (m365.live && fable.offered === false) {
+    trail.push({ kind: "no", name: "Fable", route: "Chat", why: "Not offered: its Chat route would answer as another model." });
+    return { error: "This account's live model selector doesn't offer Fable, and its Chat route then serves another model. Do not substitute another family.", trail };
+  }
+  const max = chatMax(fable);
+  trail.push({ kind: "win", name: "Fable", route: "Chat", why: max ? "Selected at max: the live selector offers it." : fable.control === "unverified" ? "Selected with no effort sent: the selector couldn't be read." : "Selected with no effort sent: max isn't offered." });
+  return { win: { backend: "chat", id: "claude-fable", effort: max ? "max" : null, control: fable.control }, trail };
+}
+function renderM365Inputs() {
+  const box = $("m365Inputs");
+  box.innerHTML = "";
+  box.appendChild(presetBar(Object.keys(M365_PRESETS), m365Preset, n => { m365 = Object.assign({}, M365_PRESETS[n]); m365Preset = n; renderPicker(); }));
+  const sel = document.createElement("div");
+  sel.className = "selects";
+  sel.innerHTML = `<label><span class="label">Profile</span><select id="prof"><option value="ensemble-ultra">ensemble-ultra</option><option value="max-strict">max-strict</option></select></label>
+    <label><span class="label">Role</span><select id="role">${["landscape", "construction", "counterexample", "audit", "repair", "synthesis"].map(r => `<option>${r}</option>`).join("")}</select></label>
+    <label><span class="label">Model selector</span><select id="live"><option value="1">readable</option><option value="0">unreadable</option></select></label>`;
+  box.appendChild(sel);
+  sel.querySelector("#prof").value = profile;
+  sel.querySelector("#role").value = role;
+  sel.querySelector("#live").value = m365.live ? "1" : "0";
+  sel.querySelector("#prof").addEventListener("change", e => { profile = e.target.value; renderPicker(); });
+  sel.querySelector("#role").addEventListener("change", e => { role = e.target.value; renderPicker(); });
+  sel.querySelector("#live").addEventListener("change", e => { m365.live = e.target.value === "1"; m365Preset = null; renderPicker(); });
+  const set = k => () => { m365[k] = !m365[k]; m365Preset = null; renderPicker(); };
+  box.appendChild(rowEl("GPT-6.3 Astra", "Agent runtime", "runtime", [toggle(m365.rt63 ? "listed at max" : "not listed", m365.rt63, set("rt63"))], !m365.rt63));
+  box.appendChild(rowEl("GPT-6.2 Astra", "Agent runtime", "runtime", [toggle(m365.rt62 ? "listed at max" : "not listed", m365.rt62, set("rt62"))], !m365.rt62));
+  box.appendChild(rowEl("GPT-6.3 Astra", "Copilot Chat · thinking levels", "chat", [toggle(m365.chat63 ? "offered" : "not offered", m365.chat63, set("chat63"), !m365.live), toggle("max", m365.chat63max, set("chat63max"), !m365.live || !m365.chat63)], !m365.chat63));
+  box.appendChild(rowEl("Fable", "Copilot Chat · thinking levels", "chat", [toggle(m365.fable ? "offered" : "not offered", m365.fable, set("fable"), !m365.live), toggle("max", m365.fablemax, set("fablemax"), !m365.live || !m365.fable)], !m365.fable));
+  box.appendChild(rowEl("Fable", "Agent runtime", "runtime", [toggle(m365.fablert ? "listed at max" : "not listed", m365.fablert, set("fablert"))], !m365.fablert));
+}
+function renderM365Result() {
+  const res = m365Select(), box = $("result");
+  box.classList.toggle("refused", !!res.error);
+  const mark = { win: "✓", no: "✕", skip: "–", unk: "?" };
+  const trail = res.trail.map(t => `<li class="${t.kind}"><span class="mk">${mark[t.kind]}</span><span><b>${t.name}</b> · ${t.route}: ${t.why}</span></li>`).join("");
+  const roleLine = `${profile} · ${role}`;
+  if (res.error) {
+    box.innerHTML = `<div class="label">${roleLine} · refused before any call</div><div class="big">Nothing runs.</div><div class="sub">${res.error}</div><ul class="trail">${trail}</ul>`;
+    return;
+  }
+  const w = res.win;
+  const route = w.backend === "cowork" ? "agent runtime" : "Copilot Chat";
+  const effort = w.effort ? `effort ${w.effort}` : "no effort sent";
+  const args = w.backend === "cowork"
+    ? `agent run --backend cowork -m ${w.id} --effort max --strict-selection --background --stdin --verbatim-stdin`
+    : `generate --backend chat -m ${w.id}${w.effort ? " --effort max --strict-selection" : ""} --stdin --verbatim-stdin`;
+  box.innerHTML = `<div class="label">${roleLine} · M365 runs</div><div class="big">${NICE[w.id]}</div>
+    <div class="sub">${route} · ${effort} · ${w.control}</div>
+    <ul class="trail">${trail}</ul>
+    <div class="cmd">m365-copilot-api ${args}</div>`;
+}
+function renderPicker() {
+  document.querySelectorAll("#pickerSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.picker === picker)));
+  $("nativeInputs").hidden = picker !== "native";
+  $("m365Inputs").hidden = picker !== "m365";
+  if (picker === "native") { renderNativeInputs(); renderNativeResult(); }
+  else { renderM365Inputs(); renderM365Result(); }
+}
+$("pickerSeg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-picker]"); if (!b) return;
+  picker = b.dataset.picker; renderPicker();
+});
+
+renderCycle();
+renderPicker();
+</script>
+</body>
+</html>
