@@ -9,9 +9,9 @@ independent worker.
 | Controlling host | Execution and discovery |
 | --- | --- |
 | Microsoft Copilot in Code | Use its exposed native `task` schema. Set the exact advertised model, reasoning effort, and context tier. Retain the returned agent ID; read that same agent after notification. |
-| GitHub Copilot | Use the installed host's native task/custom-agent capability and its documented model catalog. Inspect help/schema for that version. A model advertised in Code is not automatically available in another Copilot account or installation. |
+| GitHub Copilot | Use the installed host's native task/custom-agent capability and its documented model catalog. Inspect help/schema for that version. In December 2026 Copilot CLI's `task` tool offered `gpt-6.3-astra` and `claude-opus-5.5` at `max` with a `long_context` tier (1.1M and 1M tokens), and could run several agents in the background at once, which native `ultra` waves need. Reading a finished agent reported its model, which the handoff may record as `observed_model`; it did not report effort, which stays null. A model advertised in Code is not automatically available in another Copilot account or installation. |
 | Codex | Load the skill from a supported skill directory and run the same recorder with Python. Use Codex's documented agent mechanism only if it can select the requested Astra model/effort. Do not assume `spawn_agent` accepts a model parameter or that a Codex model is Astra. |
-| Claude Code or another compatible agent | Read the same skill and prepare/reconcile the same packets. Inspect that host's actual native agent/model options. Do not translate Copilot identifiers into guessed model names or promise Astra availability. |
+| Claude Code or another compatible agent | Read the same skill and prepare/reconcile the same packets. Inspect that host's actual native agent/model options. Do not translate Copilot identifiers into guessed model names or promise Astra availability. A host with Opus but no Astra can't run `max` or the Astra roles of `ultra`. |
 
 If a host cannot run Astra, graph work, packet preparation, and reconciliation
 remain usable. For mathematical execution, hand the unchanged packet to an
@@ -60,6 +60,10 @@ The coordinator supplies:
 2. One selected action, role, scope, stopping condition, and authorized budget.
 3. Output paths for a full Markdown answer and a small delivery report.
 4. Permission to read the entire frozen packet and write only those outputs.
+
+The worker contract is the same for every lane of an `ultra` wave and for
+Astra and Opus alike: each lane is its own worker with its own packet, and
+lanes never read each other's outputs.
 
 The worker reads every required body in full, performs the bounded task, and
 reports completed/incomplete delivery plus context-loss and input-completeness

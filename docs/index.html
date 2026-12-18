@@ -572,12 +572,15 @@ document.addEventListener("keydown", e => {
 
 /* ---------- Model picker ---------- */
 const FAMILY = { "gpt-6.3-astra": 3, "gpt-6.2-astra": 2, "gpt-6-astra": 0 };
-const NICE = { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6-astra": "GPT-6 Astra", "claude-fable": "Fable", "fable": "Fable" };
+const OPUS = { "claude-opus-5.5": 1 };
+const ROLES = ["landscape", "construction", "counterexample", "audit", "repair", "synthesis"];
+const NICE = { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6-astra": "GPT-6 Astra", "claude-fable": "Fable", "fable": "Fable", "claude-opus-5.5": "Claude Opus 5.5" };
 const NATIVE_PRESETS = {
-  "Copilot CLI today": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["xhigh", "max"], true]],
-  "Ultra offered": [["gpt-6.3-astra", true, ["max", "ultra"], true], ["gpt-6.2-astra", true, ["max"], true], ["gpt-6-astra", false, [], false]],
-  "No 6.3 yet": [["gpt-6.3-astra", false, [], false], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false]],
-  "Only xhigh": [["gpt-6.3-astra", true, ["xhigh"], true], ["gpt-6.2-astra", false, [], false], ["gpt-6-astra", false, [], false]]
+  "Copilot CLI today": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["xhigh", "max"], true], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
+  "Ultra offered": [["gpt-6.3-astra", true, ["max", "ultra"], true], ["gpt-6.2-astra", true, ["max"], true], ["gpt-6-astra", false, [], false], ["claude-opus-5.5", true, ["max"], true]],
+  "No Opus": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.5", false, [], false]],
+  "No 6.3 yet": [["gpt-6.3-astra", false, [], false], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
+  "Only xhigh": [["gpt-6.3-astra", true, ["xhigh"], true], ["gpt-6.2-astra", false, [], false], ["gpt-6-astra", false, [], false], ["claude-opus-5.5", true, ["xhigh"], true]]
 };
 let nativeRows = [], nativePreset = null;
 function loadNative(name) {
@@ -630,6 +633,15 @@ function renderNativeInputs() {
   const box = $("nativeInputs");
   box.innerHTML = "";
   box.appendChild(presetBar(Object.keys(NATIVE_PRESETS), nativePreset, n => { loadNative(n); renderPicker(); }));
+  const sel = document.createElement("div");
+  sel.className = "selects";
+  sel.innerHTML = `<label><span class="label">Profile</span><select id="nprof"><option value="ultra">ultra</option><option value="max">max</option></select></label>
+    <label><span class="label">Role</span><select id="nrole">${ROLES.map(r => `<option>${r}</option>`).join("")}</select></label>`;
+  box.appendChild(sel);
+  sel.querySelector("#nprof").value = profile;
+  sel.querySelector("#nrole").value = role;
+  sel.querySelector("#nprof").addEventListener("change", e => { profile = e.target.value; renderPicker(); });
+  sel.querySelector("#nrole").addEventListener("change", e => { role = e.target.value; renderPicker(); });
   const note = document.createElement("div");
   note.className = "label"; note.textContent = "Your host's catalog";
   box.appendChild(note);
@@ -642,17 +654,27 @@ function renderNativeInputs() {
   }
 }
 function nativeSelect() {
+  // `ultra` gives Opus landscape and counterexample; Astra takes every other role.
+  const useOpus = profile === "ultra" && (role === "landscape" || role === "counterexample");
   const trail = [], cands = [];
   for (const r of nativeRows) {
+    const isOpus = r.id in OPUS;
+    if (isOpus !== useOpus) {
+      trail.push({ r, kind: "skip", why: isOpus ? (profile === "max" ? "max runs Astra only." : "Astra takes this role in ultra.") : "Opus takes this role in ultra." });
+      continue;
+    }
     if (!r.advertised) { trail.push({ r, kind: "no", why: "Not advertised by this host." }); continue; }
     const effort = ["ultra", "max"].find(e => r.efforts.has(e));
     if (!effort) { trail.push({ r, kind: "no", why: "No ultra or max. A lower effort is never requested." }); continue; }
     const c = { r, effort, tier: r.long ? "long_context" : "default" };
     cands.push(c); trail.push({ r, kind: "cand", c });
   }
-  if (!cands.length) return { error: "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. Do not substitute Azure, another model family, or a lower effort.", trail };
-  const best = Math.max(...cands.map(c => FAMILY[c.r.id]));
-  const win = cands.find(c => FAMILY[c.r.id] === best);
+  if (!cands.length) return { error: useOpus
+    ? "This host does not advertise an available Claude Opus 5.5 with ultra or max. Name an Astra model with --model for this role, or use --profile max; do not substitute another family or a lower effort."
+    : "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. Do not substitute Azure, another model family, or a lower effort.", trail };
+  const rank = c => (useOpus ? OPUS : FAMILY)[c.r.id];
+  const best = Math.max(...cands.map(rank));
+  const win = cands.find(c => rank(c) === best);
   for (const t of trail) if (t.kind === "cand") {
     if (t.c === win) { t.kind = "win"; t.why = `Selected at ${win.effort}, ${win.tier === "long_context" ? "long context" : "default context"}.`; }
     else { t.kind = "skip"; t.why = `Offers ${t.c.effort}, but ${NICE[win.r.id]} is newer.`; }
@@ -664,15 +686,16 @@ function renderNativeResult() {
   box.classList.toggle("refused", !!res.error);
   const mark = { win: "✓", no: "✕", skip: "–" };
   const trail = res.trail.map(t => `<li class="${t.kind}"><span class="mk">${mark[t.kind]}</span><span><b>${NICE[t.r.id]}</b>: ${t.why}</span></li>`).join("");
+  const roleLine = `${profile} · ${role}`;
   if (res.error) {
-    box.innerHTML = `<div class="label">Refused before any call</div><div class="big">Nothing runs.</div><div class="sub">${res.error}</div><ul class="trail">${trail}</ul>`;
+    box.innerHTML = `<div class="label">${roleLine} · refused before any call</div><div class="big">Nothing runs.</div><div class="sub">${res.error}</div><ul class="trail">${trail}</ul>`;
     return;
   }
   const w = res.win;
-  box.innerHTML = `<div class="label">Your host runs</div><div class="big">${NICE[w.r.id]}</div>
+  box.innerHTML = `<div class="label">${roleLine} · your host runs</div><div class="big">${NICE[w.r.id]}</div>
     <div class="sub">effort ${w.effort} · ${w.tier === "long_context" ? "long context" : "default context"}</div>
     <ul class="trail">${trail}</ul>
-    <div class="cmd">python deep_think.py select --catalog host-catalog.json\n${J({ model: w.r.id, reasoning_effort: w.effort, context_tier: w.tier })}</div>`;
+    <div class="cmd">python deep_think.py select --catalog host-catalog.json --profile ${profile} --role ${role}\n${J({ model: w.r.id, reasoning_effort: w.effort, context_tier: w.tier })}</div>`;
 }
 
 function chatRow(id, offered, maxOn) {

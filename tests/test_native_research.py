@@ -16,6 +16,13 @@ SPEC = importlib.util.spec_from_file_location(
 )
 native = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(native)
+# Setup imports its sibling recorders by name.
+sys.path.insert(0, str(SCRIPTS))
+SETUP_SPEC = importlib.util.spec_from_file_location(
+    "machine_setup", SCRIPTS / "machine_setup.py"
+)
+machine_setup = importlib.util.module_from_spec(SETUP_SPEC)
+SETUP_SPEC.loader.exec_module(machine_setup)
 
 
 def catalog(models=None):
@@ -42,6 +49,16 @@ def model(identifier, efforts, **kwargs):
         "context_tiers": ["default"],
         **kwargs,
     }
+
+
+def ultra_catalog():
+    """Copilot CLI in December 2026: GPT-6.3 Astra and Claude Opus 5.5."""
+    return catalog(
+        [
+            model(name, ["xhigh", "max"], context_tiers=["default", "long_context"])
+            for name in ("gpt-6.3-astra", "claude-opus-5.5")
+        ]
+    )
 
 
 class ModelSelectionTests(unittest.TestCase):
@@ -105,6 +122,48 @@ class ModelSelectionTests(unittest.TestCase):
             native.select_model(catalog(models), "two/gpt-6-astra")["model"],
             "two/gpt-6-astra",
         )
+
+    def test_ultra_gives_opus_exploration_and_astra_the_rest(self):
+        def pick(profile, role, model_id=None):
+            selected = native.select_model(
+                ultra_catalog(), model_id, profile=profile, role=role
+            )
+            return (
+                selected["model"],
+                selected["reasoning_effort"],
+                selected["context_tier"],
+            )
+
+        opus = ("claude-opus-5.5", "max", "long_context")
+        astra = ("gpt-6.3-astra", "max", "long_context")
+        for profile, role, model_id, expected in (
+            ("ultra", "landscape", None, opus),
+            ("ultra", "counterexample", None, opus),
+            ("ultra", "construction", None, astra),
+            ("ultra", "audit", "claude-opus-5.5", opus),
+            ("ultra", "landscape", "gpt-6.3-astra", astra),
+            ("max", "landscape", None, astra),
+        ):
+            with self.subTest(profile=profile, role=role, model_id=model_id):
+                self.assertEqual(pick(profile, role, model_id), expected)
+        with self.assertRaisesRegex(native.NativeResearchError, "Astra only"):
+            pick("max", "audit", "claude-opus-5.5")
+
+    def test_ultra_never_replaces_an_unoffered_opus(self):
+        for models in (
+            [model("gpt-6.3-astra", ["max"])],
+            [model("gpt-6.3-astra", ["max"]), model("claude-opus-5.5", ["xhigh"])],
+            [model("gpt-6.3-astra", ["max"]), model("claude-sonnet-5.5", ["max"])],
+        ):
+            with (
+                self.subTest(models=models),
+                self.assertRaisesRegex(native.NativeResearchError, "Claude Opus"),
+            ):
+                native.select_model(catalog(models), profile="ultra", role="landscape")
+            self.assertEqual(
+                native.select_model(catalog(models), profile="ultra")["model"],
+                "gpt-6.3-astra",
+            )
 
 
 class NativeRecordsTests(unittest.TestCase):
@@ -489,6 +548,143 @@ class NativeRecordsTests(unittest.TestCase):
                 handoff_file=self.handoff(first),
             )
 
+    def test_an_opus_delivery_must_be_observed_as_opus(self):
+        request = self.prepare(
+            catalog=ultra_catalog(), profile="ultra", role="landscape"
+        )
+        self.assertEqual(request["selection"]["model"], "claude-opus-5.5")
+        with self.assertRaisesRegex(native.NativeResearchError, "differs"):
+            self.deliver(request, observed_model="gpt-6.3-astra")
+        receipt = native.complete(
+            root=self.root,
+            project=self.project,
+            request_id=request["request_id"],
+            answer_file=self.root / "worker-answer.md",
+            handoff_file=self.handoff(request, observed_model="claude-opus-5.5"),
+        )
+        self.assertEqual(receipt["observed_model"], "claude-opus-5.5")
+
+    def open_wave(self, phase):
+        return native.wave_open(
+            root=self.root, project=self.project, action_id="audit-claim", phase=phase
+        )
+
+    def lane(self, wave, **kwargs):
+        options = {
+            "catalog": ultra_catalog(),
+            "profile": "ultra",
+            "action_id": wave["action_id"],
+            "wave_id": wave["wave_id"],
+        }
+        options.update(kwargs)
+        return self.prepare(**options)
+
+    def freeze(self, wave, max_calls=4):
+        return native.freeze_wave(
+            root=self.root,
+            project=self.project,
+            wave_id=wave["wave_id"],
+            max_calls=max_calls,
+        )
+
+    def wave_next(self):
+        return native.status(root=self.root, project=self.project)["waves"][-1]["next"]
+
+    def test_wave_lanes_are_frozen_under_a_ceiling_before_their_workers_start(self):
+        claim = self.root / "claim.md"
+        claim.write_text("The claim under attack.\n", encoding="utf-8")
+        wave = self.open_wave("draft")
+        lanes = [
+            self.lane(wave, prompt="Strategy A."),
+            self.lane(wave, prompt="Strategy B.", model_id="claude-opus-5.5"),
+            self.lane(
+                wave,
+                prompt="Look for a counterexample.",
+                role="counterexample",
+                candidate_file=claim,
+                context_mode="independent",
+                context_note="Attack the frozen claim afresh.",
+            ),
+        ]
+        with self.assertRaisesRegex(native.NativeResearchError, "freeze-wave"):
+            native.attach(
+                root=self.root,
+                project=self.project,
+                request_id=lanes[0]["request_id"],
+                agent_id="agent-0",
+            )
+        with self.assertRaisesRegex(native.NativeResearchError, "max-calls 2"):
+            self.freeze(wave, max_calls=2)
+        frozen = self.freeze(wave, max_calls=3)
+        self.assertEqual(
+            [(lane["family"], lane["context_tier"]) for lane in frozen["lanes"]],
+            [
+                ("astra", "long_context"),
+                ("opus", "long_context"),
+                ("opus", "long_context"),
+            ],
+        )
+        self.assertEqual(self.freeze(wave)["lanes"], frozen["lanes"])
+        with self.assertRaisesRegex(native.NativeResearchError, "frozen"):
+            self.lane(wave, prompt="A late lane.")
+        self.assertEqual(self.wave_next(), "start or attach workers")
+        for index, lane in enumerate(lanes):
+            native.attach(
+                root=self.root,
+                project=self.project,
+                request_id=lane["request_id"],
+                agent_id=f"agent-{index}",
+            )
+        self.assertEqual(self.wave_next(), "complete")
+        with self.assertRaisesRegex(native.NativeResearchError, "running"):
+            self.open_wave("screen")
+        answer = self.root / "worker-answer.md"
+        answer.write_text("# Deep Think Result\n\nA lane's candidate.", "utf-8")
+        for index, lane in enumerate(lanes):
+            native.complete(
+                root=self.root,
+                project=self.project,
+                request_id=lane["request_id"],
+                answer_file=answer,
+                handoff_file=self.handoff(lane, agent_id=f"agent-{index}"),
+            )
+        self.assertEqual(self.wave_next(), "assess")
+        self.open_wave("screen")
+
+    def test_reviews_of_one_candidate_need_the_candidate_and_two_families(self):
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        with self.assertRaisesRegex(native.NativeResearchError, "candidate-file"):
+            self.lane(wave, role="audit")
+        review = {
+            "role": "audit",
+            "candidate_file": candidate,
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        for name in "AB":
+            self.lane(wave, prompt=f"Audit {name}.", **review)
+        with self.assertRaisesRegex(native.NativeResearchError, "two model families"):
+            self.freeze(wave)
+        self.lane(wave, prompt="Audit C.", model_id="claude-opus-5.5", **review)
+        self.assertEqual(len(self.freeze(wave)["lanes"]), 3)
+
+    def test_a_wave_takes_only_ultra_lanes_of_its_own_action(self):
+        wave = self.open_wave("draft")
+        for changes, message in (
+            ({"profile": "max"}, "ultra"),
+            ({"action_id": "another-action"}, "match"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(native.NativeResearchError, message),
+            ):
+                self.lane(wave, **changes)
+        self.lane(wave)
+        with self.assertRaisesRegex(native.NativeResearchError, "Reconcile"):
+            self.prepare(catalog=ultra_catalog())
+
     def test_terminal_failure_is_evidenced_and_not_a_mathematical_verdict(self):
         first = self.prepare()
         evidence = self.root / "error.txt"
@@ -561,6 +757,155 @@ class NativeRecordsTests(unittest.TestCase):
         result = json.loads(output.getvalue())
         self.assertEqual(result["status"], "prepared")
         self.assertFalse(result["inference_started_by_recorder"])
+
+    def test_cli_opens_fills_and_freezes_a_native_wave(self):
+        path = self.root / "catalog.json"
+        path.write_text(json.dumps(ultra_catalog()), encoding="utf-8")
+        place = ["--root", str(self.root), "--project", self.project]
+
+        def run(*args):
+            output = io.StringIO()
+            self.assertEqual(native.main([*args, *place], stdout=output), 0)
+            return json.loads(output.getvalue())
+
+        wave = run("wave-open", "--action-id", "one", "--phase", "draft")
+        run(
+            "prepare",
+            "--catalog",
+            str(path),
+            "--profile",
+            "ultra",
+            "--role",
+            "landscape",
+            "--wave",
+            wave["wave_id"],
+            "--action-id",
+            "one",
+            "--prompt",
+            "Map the approaches.",
+        )
+        frozen = run("freeze-wave", "--wave", wave["wave_id"], "--max-calls", "1")
+        self.assertEqual(frozen["lanes"][0]["model"], "claude-opus-5.5")
+
+
+class MachineSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.config = Path(self.temporary.name) / "deep-think" / "config.json"
+        self.error = machine_setup.records.NativeResearchError
+
+    def test_native_setup_records_both_families_and_show_reads_them_back(self):
+        before = machine_setup.show(config=self.config)
+        self.assertEqual(
+            (
+                before["configured"],
+                before["default_backend"],
+                before["default_profile"],
+            ),
+            (False, "native", "max"),
+        )
+        machine_setup.setup(
+            backend="native",
+            profile="ultra",
+            catalog=ultra_catalog(),
+            config=self.config,
+        )
+        after = machine_setup.show(config=self.config)
+        self.assertEqual(
+            (after["default_backend"], after["default_profile"], after["m365"]),
+            ("native", "ultra", None),
+        )
+        self.assertEqual(
+            [
+                (
+                    after["native"][family]["model"],
+                    after["native"][family]["context_tier"],
+                )
+                for family in ("astra", "second_family")
+            ],
+            [("gpt-6.3-astra", "long_context"), ("claude-opus-5.5", "long_context")],
+        )
+
+    def test_native_setup_needs_a_catalog_that_offers_what_the_profile_runs(self):
+        astra_only = catalog([model("gpt-6.3-astra", ["max"])])
+        for options in (
+            {"profile": "ultra"},
+            {"profile": "ultra", "catalog": astra_only},
+        ):
+            with self.subTest(options=options), self.assertRaises(self.error):
+                machine_setup.setup(backend="native", config=self.config, **options)
+        self.assertFalse(self.config.exists())
+        chosen = machine_setup.setup(
+            backend="native", profile="max", catalog=astra_only, config=self.config
+        )
+        self.assertIsNone(chosen["native"]["second_family"])
+
+    def test_m365_setup_checks_the_live_catalog_without_a_model_call(self):
+        live = {
+            "chat": {
+                "live": True,
+                "models": [
+                    {
+                        "id": "claude-fable",
+                        "offered": False,
+                        "efforts": [],
+                        "effort_control": "not_offered",
+                    }
+                ],
+            },
+            "runtime": {
+                "live": True,
+                "models": [
+                    {"id": "gpt-6.3-astra", "efforts": ["xhigh", "max"]},
+                    {"id": "opus-5.5", "efforts": ["xhigh", "max"]},
+                ],
+            },
+        }
+        calls = []
+
+        class Client:
+            def call(self, args, *, input_data=None):
+                calls.append(list(args))
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps(live).encode(), b""
+                )
+
+        chosen = machine_setup.setup(
+            backend="m365",
+            profile="ultra",
+            catalog=ultra_catalog(),
+            config=self.config,
+            client=Client(),
+        )
+        self.assertEqual(calls, [["models", "--live", "-o", "json", "--agent-mode"]])
+        self.assertEqual(
+            [
+                (chosen["m365"][family]["model"], chosen["m365"][family]["backend"])
+                for family in ("astra", "second_family")
+            ],
+            [("gpt-6.3-astra", "cowork"), ("opus-5.5", "cowork")],
+        )
+        self.assertEqual(
+            (chosen["default_backend"], chosen["native"]["second_family"]["model"]),
+            ("m365", "claude-opus-5.5"),
+        )
+
+    def test_the_entry_point_shows_this_machines_defaults(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS / "deep_think.py"),
+                "setup",
+                "--show",
+                "--config",
+                str(self.config),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(result.stdout)["default_backend"], "native")
 
 
 if __name__ == "__main__":

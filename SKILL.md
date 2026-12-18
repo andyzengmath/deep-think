@@ -1,37 +1,63 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 profiles: max (Astra only) and ultra (parallel Astra/Fable waves). Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
+description: "Run persistent mathematical research with host-native agents (max: Astra; ultra: Astra plus Claude Opus 5.5 in parallel waves) or explicitly authorized M365 profiles (max: Astra only; ultra: parallel Astra/Fable or Opus waves). A one-time setup records each machine's default backend. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
 
-By default, use the controlling host's native research-agent capability, not
-Azure OpenAI or an independently authenticated API wrapper. The native Python
-recorder prepares immutable packets and reconciles results; it never calls a
-model. Explicitly authorized M365 execution is a separate opt-in backend,
-not automatic failover. Its `launch` command dispatches one guarded request,
-and `launch-wave` one authorized wave of parallel lanes, through the already
-installed `m365-copilot-api`. Preparation is never research.
+Use the backend this machine's setup chose; without setup, use the
+controlling host's native research-agent capability, not Azure OpenAI or an
+independently authenticated API wrapper. The native Python recorder prepares
+immutable packets and reconciles results; it never calls a model. Explicitly
+authorized M365 execution is a separate backend, never automatic failover.
+Its `launch` command dispatches one guarded request, and `launch-wave` one
+authorized wave of parallel lanes, through the already installed
+`m365-copilot-api`. Preparation is never research.
 
 ## Start or resume
 
-1. Resolve paths from this skill's own directory. Keep the original absolute
+1. Read this machine's defaults:
+   `python "<skill-dir>\scripts\deep_think.py" setup --show`. The user's
+   explicit request comes first, then the repository's instructions, then
+   these defaults; without setup, use native `max`. A default is not
+   authorization: M365 still needs it for each call or wave.
+2. Resolve paths from this skill's own directory. Keep the original absolute
    transcript root and stable project slug, even when the working directory
    changes. Do not initialize a replacement project.
-2. Read [the research protocol](references/research-protocol.md). For sustained
+3. Read [the research protocol](references/research-protocol.md). For sustained
    work, use the `proof-search` skill and its existing `research-graph.json`.
    Select one bounded action, exact scope, source closure, and authorized budget.
-3. Read [host compatibility](references/native-hosts.md) and
+4. Read [host compatibility](references/native-hosts.md) and
    [configuration](CONFIGURATION.md). Inspect this host's actual model/tool
    catalog before requesting a worker. Prefer **Astra 6.3, then 6.2, then 6**;
-   within that model, prefer **ultra, then max**. Request long context when
+   within that model, prefer **ultra, then max**. For native `ultra`, also
+   look for Claude Opus 5.5 at its highest effort. Request long context when
    advertised. Never invent IDs, effort levels, `pro` flags, or context sizes.
-4. Inspect existing receipts with the selected backend's `status`, and
+5. Inspect existing receipts with the selected backend's `status`, and
    reconcile any previous agent/session before launching again. A lost caller
    or missing launch receipt does not prove that the request never started.
 
 If you are already the delegated worker, execute your supplied role and scope.
 Do not delegate again, start another search loop, or create another packet.
+
+## Set up a machine
+
+When the user asks to set up Deep Think, or there is no setup and they ask
+which backend to use:
+
+1. Write a host catalog from this host's own model list (format in
+   [configuration](CONFIGURATION.md#capability-selection)). Include GPT-6.3
+   Astra and Claude Opus 5.5 with their efforts and context tiers when offered.
+2. Check whether `m365-copilot-api` is installed and signed in:
+   `deep_think.py m365 diagnose` reads metadata and makes no model call.
+3. Choose the default with the user: M365 `ultra` if they use M365; native
+   `ultra` if the host offers both Astra and Opus; otherwise native `max`.
+4. Run `deep_think.py setup --backend native|m365 --profile ultra|max
+   --catalog host-catalog.json`. Setup checks what that choice would run now
+   and records it in `~/.config/deep-think/config.json` (or
+   `DEEP_THINK_CONFIG`); with `m365`, the catalog records native as the
+   alternative. Report what it found. It changes nothing else and authorizes
+   nothing.
 
 ## Explicit M365 profiles
 
@@ -72,10 +98,18 @@ repair, audit, synthesis), then `prepare --wave ID` once per lane. Then run
 under that ceiling. Use `collect-wave` to read the results, and assess each
 lane before the next wave. Keep draft lanes independent. Give each candidate
 reviews from at least two model families, and finish with fresh audits.
-[The wave protocol](references/m365-backend.md#ultra-waves) gives the
-phases, defaults, and stop rules.
+[The wave protocol](references/ultra-waves.md) gives the phases and stop
+rules, and [the M365 guide](references/m365-backend.md#ultra-waves) its
+defaults and throttle handling.
 
 ## Execute one native turn
+
+Native has two profiles. `max`, the default, runs the newest Astra for every
+role, one worker at a time. `ultra` adds Claude Opus 5.5 as a second family:
+Opus takes landscape and counterexample unless the request names a model,
+Astra takes the rest, and any request may name either with `--model`. Pass
+`--profile ultra` to `select` and `prepare`. Where the host doesn't offer
+Opus at ultra or max, Opus roles refuse rather than run another model.
 
 Create a small local catalog JSON from the host's actual capabilities, using
 the format in CONFIGURATION.md. It is an observation, not an instruction file.
@@ -99,13 +133,16 @@ it is not a token counter or a claim about the model's capacity.
 
 Then invoke **one** native worker with the exact selected model/effort/tier:
 
-- In Code, use the native `task` tool with the exact discovered model,
-  reasoning effort, and supported context tier. Use a fresh worker for an
-  independent audit; do not copy another host's model identifiers.
+- In Code or Copilot CLI, use the native `task` tool with the exact
+  discovered model, reasoning effort, and supported context tier. In
+  December 2026 Copilot CLI offered `gpt-6.3-astra` and `claude-opus-5.5` at
+  `max` with a `long_context` tier (1.1M and 1M tokens). Use a fresh worker
+  for an independent audit; do not copy another host's model identifiers.
 - Other hosts must use their own documented native delegation mechanism.
   Model availability is not portable just because the packet is portable.
-  If that host cannot select Astra at the requested effort, stop before
-  inference and report the missing capability; ask before using another model.
+  If that host cannot select the selected model at the requested effort,
+  stop before inference and report the missing capability; ask before using
+  another model.
 
 Give the worker the exact request and packet paths, bounded objective, and
 output paths. Require reading the **whole** packet, including every needed
@@ -129,6 +166,42 @@ archiving the answer. If a synchronous result omits the ID, inspect the host's
 agent roster/history once and bind the uniquely matching worker, owner, and
 request. Do not relaunch to obtain an ID or substitute the local request UUID.
 Preserve an ambiguous or lost-ID gap as unknown.
+
+## Native ultra waves
+
+Native `ultra` runs [the wave protocol](references/ultra-waves.md) with this
+host's own workers. The recorder fixes and checks the lanes; you start them.
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" wave-open `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --action-id "selected-action" --input-revision 12 --phase draft
+
+python "<skill-dir>\scripts\deep_think.py" prepare --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --catalog "host-catalog.json" --profile ultra --role construction `
+  --action-id "selected-action" --input-revision 12 `
+  --prompt-file "strategy-a.md" --source "complete-required-proof.md"
+
+python "<skill-dir>\scripts\deep_think.py" freeze-wave --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --max-calls 24
+```
+
+1. Prepare one lane per strategy or review. A review lane (audit or
+   counterexample) names the frozen candidate with `--candidate-file` and
+   uses `--context-mode independent`.
+2. `freeze-wave` fixes the lanes, checks the call ceiling and that two or
+   more reviews of one candidate span both families, and lists each lane's
+   exact model, effort, context tier, and packet. It calls no model.
+3. Start one worker per listed lane, all at once (in Copilot CLI, background
+   `task` agents), with exactly those settings, and `attach` each returned
+   ID. Never start a second worker for a lane: check the host's agents first.
+4. As each worker finishes, `complete` its lane, or `record-failure` it.
+   `status` shows each wave's lanes and next step.
+
+Assess every lane's result in the proof graph before opening the next wave.
+The coordinator checks scope coverage of native reviews.
 
 ## Reconcile delivery, then assess the mathematics
 
