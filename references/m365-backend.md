@@ -25,7 +25,7 @@ output is immutable at its selected path; use a new path for a new observation.
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
 | `max` | Astra/max | Astra/max |
-| `ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max; a lane may name Fable with `--model` |
+| `ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max; a lane may name Fable, or `opus-5.5` on the agent runtime at max, with `--model` |
 
 `ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
@@ -131,11 +131,19 @@ assessment; only dispatch is shared. Typical phases:
 | Phase | Lanes | Purpose |
 | --- | --- | --- |
 | `frame` | 1 Astra | Restate the exact problem, quantifiers, and success test. Misreading the problem is a leading failure. |
-| `draft` | 3–4 | Independent attempts on the same packet: Astra 6.3 with different strategies, Fable (`--model claude-fable`), and a counterexample lane. |
-| `screen` | 2 per candidate | Fresh reviews from two model families (Astra and Fable). |
+| `draft` | 3–4 | Independent attempts on the same packet: Astra 6.3 with different strategies, a second family (`--model claude-fable`, or `--model opus-5.5` where Fable isn't offered), and a counterexample lane. |
+| `screen` | 2 per candidate | Fresh reviews from two model families (Astra plus Fable or Opus). |
 | `repair` | 1–2 | The best candidates, against named obligations. |
 | `audit` | 3 | Fresh final audits across both families. |
 | `synthesis` | 1 Astra | Exposition and citations for the surviving candidate. |
+
+Astra lanes use the newest Astra at `max` on either route; when both routes
+offer the same version, the agent runtime wins. The second family is Fable
+at `max` on Chat, where the live selector offers it. Otherwise, name Opus 5.5
+at `max` on the agent runtime (`--model opus-5.5`); its Chat route has no
+effort control. Runtime lanes run as background tasks and spend Copilot
+credits on every run: a five-line proof took about 41 in December 2026.
+Chat lanes hold a local process for the whole turn.
 
 ```powershell
 python "<skill-dir>\scripts\deep_think.py" m365 wave-open `

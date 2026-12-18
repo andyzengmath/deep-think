@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="title desc">
   <title id="title">M365 ultra: parallel waves, independent lanes</title>
-  <desc id="desc">A draft wave runs Astra and Fable lanes in parallel on the same frozen packet. A screen wave reviews each candidate with both model families and repairs named gaps. An audit wave runs three fresh audits, then Astra writes it up. A clean result is an audited candidate for the proof graph; a throttle holds unsent lanes and an unknown lane is reconciled, never rerun.</desc>
+  <desc id="desc">A draft wave runs Astra and second-family lanes in parallel on the same frozen packet. A screen wave reviews each candidate with two model families and repairs named gaps. An audit wave runs three fresh audits, then Astra writes it up. A clean result is an audited candidate for the proof graph; a throttle holds unsent lanes and an unknown lane is reconciled, never rerun.</desc>
   <style>
     .label { font: 700 13px Consolas, 'Courier New', monospace; letter-spacing: 1.4px; }
     .heading { font: 700 39px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
@@ -27,13 +27,13 @@
   <rect x="50" y="232" width="244" height="22" rx="6" fill="#241c13"/>
   <text class="lane" x="62" y="170" fill="#93c5fd">Astra · strategy A</text>
   <text class="lane" x="62" y="196" fill="#93c5fd">Astra · strategy B</text>
-  <text class="lane" x="62" y="222" fill="#c4b5fd">Fable · alternative</text>
+  <text class="lane" x="62" y="222" fill="#c4b5fd">Fable or Opus · alternative</text>
   <text class="lane" x="62" y="248" fill="#fcd34d">Counterexample search</text>
 
   <text class="label" x="362" y="143" fill="#94a3b8">02 / SCREEN + REPAIR</text>
   <text class="step" x="362" y="181">Cross-family review</text>
-  <text class="body" x="362" y="212">Astra and Fable check each</text>
-  <text class="body" x="362" y="235">candidate; fix named gaps</text>
+  <text class="body" x="362" y="212">Two model families check</text>
+  <text class="body" x="362" y="235">each candidate; fix gaps</text>
 
   <text class="label" x="670" y="143" fill="#93c5fd">03 / AUDIT + SYNTHESIS</text>
   <text class="step" x="670" y="181">Three fresh audits</text>

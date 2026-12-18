@@ -3,7 +3,8 @@
 `ultra` runs one action as a series of **waves**. Each wave is one phase whose
 lanes run in parallel under a single authorization and call ceiling:
 frame -> draft -> screen -> repair -> audit -> synthesis. Lanes are GPT-6.3
-Astra and Fable at max on Copilot Chat. Every lane is still its own frozen
+Astra plus a second family at max: Fable on Chat where offered, otherwise
+Opus 5.5 on the agent runtime. Every lane is still its own frozen
 request with its own intent and receipt.
 
 Draft lanes never see each other's results. Each candidate is reviewed by at
@@ -24,8 +25,8 @@ config:
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One action; complete sources; call ceiling"]:::control
     frame["FRAME - 1 ASTRA LANE<br/>Exact problem, quantifiers, success test"]:::astra
-    draft["DRAFT WAVE - 3-4 PARALLEL LANES<br/>Astra strategy A / Astra strategy B<br/>Fable alternative / counterexample lane"]:::fable
-    screen["SCREEN WAVE - 2 FRESH REVIEWS PER CANDIDATE<br/>At least two model families: Astra + Fable"]:::astra
+    draft["DRAFT WAVE - 3-4 PARALLEL LANES<br/>Astra strategy A / Astra strategy B<br/>Fable or Opus alternative / counterexample lane"]:::fable
+    screen["SCREEN WAVE - 2 FRESH REVIEWS PER CANDIDATE<br/>At least two model families: Astra + Fable or Opus"]:::astra
     repair["REPAIR WAVE<br/>Best candidates, against named obligations"]:::fable
     audit["AUDIT WAVE - 3 FRESH AUDITS<br/>Every scope covered; disagreements kept"]:::astra
     synthesis["SYNTHESIS - 1 ASTRA LANE<br/>Exposition and citations"]:::astra

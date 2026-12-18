@@ -33,6 +33,9 @@ THROTTLE_ENV = {"M365_AVOID_THROTTLING": "1", "M365_DEBUG": "1"}
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
+# Opus joins `ultra` only by name, and only where the agent runtime offers max:
+# Chat sends it no effort.
+OPUS = re.compile(r"^opus-5\.5(?:-fast)?$")
 # What m365-copilot-api and its in-process proxy read that changes how a Chat turn
 # is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
 # doesn't reason on the included scenario); the transport, and StreamHub's Work IQ
@@ -290,6 +293,8 @@ def _family(model_id):
         return "astra"
     if FABLE.fullmatch(model_id):
         return "fable"
+    if OPUS.fullmatch(model_id):
+        return "opus"
     return model_id
 
 
@@ -307,7 +312,19 @@ def select_model(catalog, *, profile="ultra", role="construction", model_id=None
         explicit_fable
         or (role in {"landscape", "counterexample"} and not explicit_astra)
     )
-    if not use_fable:
+    if profile == "ultra" and model_id is not None and OPUS.fullmatch(model_id):
+        candidates = [
+            ("cowork", m)
+            for m in runtime
+            if m["id"] == model_id
+            and "max" in m.get("efforts", [])
+            and m.get("available") is not False
+        ]
+        if not candidates:
+            raise M365ResearchError(
+                f"The agent runtime doesn't advertise {model_id} at max. Do not downgrade effort or substitute another family."
+            )
+    elif not use_fable:
         candidates = [
             ("cowork", m)
             for m in runtime

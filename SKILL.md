@@ -43,7 +43,7 @@ namespace without replacing native records or the proof graph.
 | Profile | Role allocation |
 | --- | --- |
 | `max` | Advertised Astra 6.3, then 6.2, then 6, at `max` for every role, one request at a time. |
-| `ultra` (M365 default) | Parallel **waves** of lanes on Copilot Chat: GPT-6.3 Astra and Fable at `max`. By default Fable takes landscape/counterexample and Astra the rest; a lane may name either with `--model`. |
+| `ultra` (M365 default) | Parallel **waves** of lanes: GPT-6.3 Astra at `max`, plus a second family at `max`: Fable on Chat where offered, else Opus 5.5 on the agent runtime. By default Fable takes landscape/counterexample and Astra the rest; a lane may name Fable or `opus-5.5` with `--model`. |
 
 The names are profiles, not provider efforts: M365 has no `ultra` effort,
 and every lane asks for `max`. `max-strict` and `ensemble-ultra` remain

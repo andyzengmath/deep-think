@@ -60,7 +60,7 @@ typefaces from Google Fonts.
 | Mode | Use it when | Models |
 | --- | --- | --- |
 | [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort. |
-| [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves on Copilot Chat: GPT-6.3 Astra and Fable at `max`, cross-checked by fresh reviews. |
+| [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves: GPT-6.3 Astra plus a second family (Fable, or Opus 5.5 where Fable isn't offered) at `max`, cross-checked by fresh reviews. |
 | [M365 max](#m365-max) | You want one model and one call at a time, and you've authorized M365. | Astra at `max` for every role. |
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | The project's recorded deployment; never an automatic fallback. |
 
@@ -83,7 +83,7 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
 | Mode | Astra, in order | Effort | Other models |
 | --- | --- | --- | --- |
 | Native | GPT-6.3 Astra, then 6.2, then 6 | `ultra`, else `max`; long context when offered | None |
-| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for exploration and counterexamples, and as a second family in `ultra` reviews, at `max` where offered |
+| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for exploration and counterexamples at `max` where offered; in `ultra`, Fable or Opus 5.5 (agent runtime, `max`) as the second family |
 | Legacy API | The project's deployment, `gpt-6-astra` by default | `max` in `pro` mode | After retryable failures: a backup GPT-6 resource, then `gpt-5.6-sol` and `gpt-5.4-pro` |
 
 - **No quiet downgrades.** An older Astra runs only when no newer one is
@@ -94,9 +94,9 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
   advertised GPT-6.3 Astra at `max` with long context. See
   [recognized IDs](CONFIGURATION.md#capability-selection) and
   [host notes](references/native-hosts.md).
-- **M365 checks your account live.** GPT-6.3 Astra runs on Copilot Chat,
-  where `max` is a thinking level; GPT-6.2 Astra runs on the agent runtime,
-  which wins when both offer the same version. Fable also takes Chat `max`.
+- **M365 checks your account live.** GPT-6.3 Astra runs on the agent runtime
+  when it's listed there at `max`, and otherwise on Copilot Chat, where `max`
+  is a thinking level; the runtime wins when both offer the same version. Fable also takes Chat `max`.
   Deep Think requests Chat `max` only when `models --live` shows that your
   account's model selector offers it, and launch rechecks with
   `--strict-selection`. Chat doesn't report the effort it used, so receipts
@@ -127,7 +127,7 @@ Independent audits start a fresh worker.
 
 ### M365 ultra
 
-[![Ultra: frame the problem, then run parallel lanes in waves. Independent Astra and Fable drafts, cross-family reviews, repairs, and three fresh audits come before synthesis. Each lane keeps its own frozen packet and receipt, and a throttle stops the wave.](figures/ultra-architecture.svg)](figures/ultra-architecture.svg)
+[![Ultra: frame the problem, then run parallel lanes in waves. Independent drafts from two model families, cross-family reviews, repairs, and three fresh audits come before synthesis. Each lane keeps its own frozen packet and receipt, and a throttle stops the wave.](figures/ultra-architecture.svg)](figures/ultra-architecture.svg)
 
 Each wave sends its lanes together under one authorization and a call
 ceiling, and every lane is still its own frozen request. Lanes never see

@@ -147,7 +147,7 @@ no alias translation, lower-effort fallback, or invented context tier.
 landscape/counterexample, Astra/max for construction/audit/repair/synthesis)
 or parallel waves (`wave-open`, `prepare --wave`,
 `launch-wave --authorize-m365 --max-calls N`, `collect-wave`); a wave lane may
-name Fable with `--model`. `max` uses Astra/max throughout, one request at a
+name Fable, or Opus 5.5 at max on the agent runtime (`--model opus-5.5`). `max` uses Astra/max throughout, one request at a
 time. `max-strict` and `ensemble-ultra` remain accepted aliases.
 On Chat, only GPT-6.3 Astra and Fable take an effort,
 sent as the web client's thinking level. A Chat row qualifies for `max` only

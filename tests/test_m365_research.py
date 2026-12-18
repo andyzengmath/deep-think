@@ -1555,6 +1555,50 @@ class M365WaveTests(unittest.TestCase):
             ["claude-fable", "gpt-6.3-astra", "gpt-6.3-astra"],
         )
 
+    def test_opus_on_the_runtime_is_a_second_family_when_fable_is_not_offered(self):
+        no_fable = catalog(
+            runtime=[
+                {"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]},
+                {"id": "opus-5.5", "efforts": ["xhigh", "max"]},
+            ],
+            chat=[
+                {**FABLE_MAX_CHAT, "offered": False, "efforts": []},
+                ASTRA_63_CHAT,
+            ],
+        )
+        opus = m365.select_model(no_fable, role="audit", model_id="opus-5.5")
+        self.assertEqual((opus["backend"], opus["reasoning_effort"]), ("cowork", "max"))
+        for profile, model in (("max", "opus-5.5"), ("ultra", "claude-opus-5.5")):
+            with (
+                self.subTest(profile=profile, model=model),
+                self.assertRaises(m365.M365ResearchError),
+            ):
+                m365.select_model(
+                    no_fable, profile=profile, role="audit", model_id=model
+                )
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        review = {
+            "catalog": no_fable,
+            "role": "audit",
+            "candidate_file": candidate,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        lanes = [
+            self.lane(wave, prompt="Audit A.", **review),
+            self.lane(wave, prompt="Audit B.", model_id="opus-5.5", **review),
+        ]
+        client = LaneClient(lanes)
+        client.catalog = no_fable
+        result = self.launch(wave, client)
+        self.assertEqual(
+            [(lane["model"], lane["backend"]) for lane in result["lanes"]],
+            [("gpt-6.3-astra", "chat"), ("opus-5.5", "cowork")],
+        )
+
     def test_records_and_commands_using_the_old_profile_names_still_work(self):
         self.assertEqual(
             m365.select_model(WAVE_CATALOG, profile="max-strict", role="audit"),
