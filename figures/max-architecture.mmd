@@ -1,16 +1,5 @@
-# M365 max-strict architecture
-
-Every selected role uses an advertised Astra model at max, preferring 6.3,
-then 6.2, then 6. The runtime route is strictly selected and wins within a
-version; a version offered only on Chat qualifies when its live Chat row
-exposes max, which is then requested, not observed. The model family stays
-fixed by policy; review independence comes from fresh context and
-version-bound candidate/source packets. Roles are selected one at a time,
-not dispatched as an automatic chain.
-
-```mermaid
 ---
-title: M365 max-strict - one model policy, independent roles
+title: M365 max - one model policy, independent roles
 config:
   theme: base
   fontFamily: Arial, sans-serif
@@ -39,6 +28,3 @@ flowchart TB
     classDef guard fill:#fff5df,stroke:#bd8b2c,color:#624611,stroke-width:2px
     classDef finish fill:#eaf6ef,stroke:#38775a,color:#214c38,stroke-width:2px
     linkStyle default stroke:#526073,stroke-width:2px
-```
-
-Protocol: [strict selection and the M365 lifecycle](../references/m365-backend.md).

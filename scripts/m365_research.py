@@ -9,16 +9,27 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 import uuid
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import native_research as records
 
 M365ResearchError = records.NativeResearchError
 FORMAT = "deep-think-m365-v1"
-PROFILES = ("max-strict", "ensemble-ultra")
+WAVE_FORMAT = "deep-think-m365-wave-v1"
+PROFILES = ("max", "ultra")
+# Earlier names, still accepted and read from existing records.
+PROFILE_ALIASES = {"max-strict": "max", "ensemble-ultra": "ultra"}
+WAVE_PHASES = ("frame", "draft", "screen", "repair", "audit", "synthesis")
+PENDING = {"prepared", "launch_unknown", "launched"}
+# Every lane process reads one shared turn budget, so concurrent lanes wait for
+# the account's throttle instead of tripping it (m365-copilot-proxy turn-budget).
+THROTTLE_ENV = {"M365_AVOID_THROTTLING": "1", "M365_DEBUG": "1"}
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
@@ -53,7 +64,7 @@ NEXT_ROLE = {
 
 
 class M365Client:
-    def __init__(self, command=None, timeout=1800):
+    def __init__(self, command=None, timeout=1800, env=None):
         if command is None:
             launcher = (
                 Path.home() / ".local" / "share" / "m365-copilot-api" / "launch.mjs"
@@ -71,9 +82,10 @@ class M365Client:
                 command = [executable]
         self.command = list(command)
         self.timeout = timeout
+        self.env = dict(env or {})
 
     def call(self, args, *, input_data=None):
-        env = os.environ.copy()
+        env = {**os.environ, **self.env}
         env["PYTHONUTF8"] = "1"
         return subprocess.run(
             self.command + list(args),
@@ -266,17 +278,36 @@ def _chat_env(accepted):
     return present
 
 
-def select_model(
-    catalog, *, profile="ensemble-ultra", role="construction", model_id=None
-):
-    if profile not in PROFILES or role not in ROLES:
+def _profile(name):
+    profile = PROFILE_ALIASES.get(name, name)
+    if profile not in PROFILES:
+        raise M365ResearchError("Unknown M365 profile or research role.")
+    return profile
+
+
+def _family(model_id):
+    if records._model_family(model_id) is not None:
+        return "astra"
+    if FABLE.fullmatch(model_id):
+        return "fable"
+    return model_id
+
+
+def select_model(catalog, *, profile="ultra", role="construction", model_id=None):
+    profile = _profile(profile)
+    if role not in ROLES:
         raise M365ResearchError("Unknown M365 profile or research role.")
     runtime, chat = _catalog(catalog)
-    advisory = profile == "ensemble-ultra" and role in {"landscape", "counterexample"}
     explicit_astra = (
         model_id is not None and records._model_family(model_id) is not None
     )
-    if not advisory or explicit_astra:
+    explicit_fable = model_id is not None and FABLE.fullmatch(model_id) is not None
+    # `ultra` may run a named Fable lane in any role; `max` is Astra only.
+    use_fable = profile == "ultra" and (
+        explicit_fable
+        or (role in {"landscape", "counterexample"} and not explicit_astra)
+    )
+    if not use_fable:
         candidates = [
             ("cowork", m)
             for m in runtime
@@ -530,7 +561,7 @@ def prepare(
     catalog,
     prompt,
     action_id,
-    profile="ensemble-ultra",
+    profile="ultra",
     role="construction",
     sources=(),
     candidate_file=None,
@@ -541,7 +572,9 @@ def prepare(
     context_note=None,
     migration_note=None,
     max_packet_bytes=None,
+    wave_id=None,
 ):
+    profile = _profile(profile)
     selection = select_model(catalog, profile=profile, role=role, model_id=model_id)
     records._text(prompt, "Bounded assignment")
     records._text(action_id, "Action ID")
@@ -608,17 +641,31 @@ def prepare(
             raise M365ResearchError(
                 "Existing backend records require an explicit migration-note; reconcile old jobs and preserve them."
             )
-        pending = [
-            row
-            for row in rows
-            if row["status"] in {"prepared", "launch_unknown", "launched"}
-        ]
-        if pending:
+        pending = [row for row in rows if row["status"] in PENDING]
+        if wave_id is None and pending:
             raise M365ResearchError(
                 "An existing M365 request is pending; reconcile its actual identity before preparing another."
             )
+        if wave_id is not None:
+            wave = _load_wave(base, project, wave_id)
+            if (
+                wave["action_id"] != action_id
+                or wave["profile"] != profile
+                or wave["input_revision"] != input_revision
+            ):
+                raise M365ResearchError(
+                    "A lane must match its wave's action, profile and graph revision."
+                )
+            if _wave_launches(base, wave_id):
+                raise M365ResearchError(
+                    "This wave has been launched; its lanes are fixed. Open a new wave."
+                )
+            if any(row["request"].get("wave_id") != wave_id for row in pending):
+                raise M365ResearchError(
+                    "An M365 request outside this wave is pending; reconcile it before adding lanes."
+                )
         related = [row for row in rows if row["request"]["action_id"] == action_id]
-        if related and related[-1]["status"] == "delivered":
+        if any(row["status"] == "delivered" for row in related):
             raise M365ResearchError(
                 "The delivered result needs coordinator assessment, not another model request."
             )
@@ -706,6 +753,7 @@ def prepare(
             "profile": profile,
             "role": role,
             "selection": selection,
+            **({"wave_id": wave_id} if wave_id is not None else {}),
             "catalog": catalog,
             "context_mode": context_mode,
             "context_note": context_note,
@@ -748,6 +796,7 @@ def prepare(
         "candidate_sha256": candidate_sha,
         "selection": selection,
         "wire_bytes": len(wire),
+        **({"wave_id": wave_id} if wave_id is not None else {}),
     }
 
 
@@ -846,6 +895,152 @@ def _failure(row, status, reason, evidence):
     return receipt
 
 
+def _cli_contract(client):
+    usage = _result(client.call(["--usage"]), "Installed M365 CLI contract")
+    flags = {
+        command.get("name"): {flag.get("name") for flag in command.get("flags", [])}
+        for command in usage.get("commands", [])
+    }
+    if (
+        "--strict-selection" not in flags.get("agent run", set())
+        or "--message-id" not in flags.get("agent status", set())
+        or "--verbatim-stdin" not in flags.get("agent run", set())
+        or "--verbatim-stdin" not in flags.get("generate", set())
+    ):
+        raise M365ResearchError(
+            "The installed CLI lacks strict selection, exact-message retrieval, or verbatim stdin. Upgrade this adapter before inference."
+        )
+
+
+def _undispatched(row):
+    if row["intent"] or row["completion"] or row["failure"]:
+        raise M365ResearchError(
+            "This request has an invocation or terminal record. Reconcile it; never relaunch."
+        )
+    return records._checked_bytes(
+        row["folder"] / "wire.md", row["request"]["wire_sha256"]
+    )
+
+
+def _preflight(row, fresh, accept_chat_env, wire_data):
+    """Recheck one frozen request against the live catalog; nothing is sent.
+
+    `wire_data` is the buffer checksummed before the capability query, so bytes
+    changed on disk since then are never what goes out.
+    """
+    request = row["request"]
+    selected = select_model(
+        fresh,
+        profile=request["profile"],
+        role=request["role"],
+        model_id=request["selection"]["model"],
+    )
+    for field in ("backend", "model", "reasoning_effort", "effort_control"):
+        if selected[field] != request["selection"][field]:
+            raise M365ResearchError(
+                "Live capabilities differ from the frozen selection; prepare a newly bound packet."
+            )
+    _check_one_turn(fresh, selected, wire_data)
+    chat_env = _chat_env(accept_chat_env) if selected["backend"] == "chat" else None
+    if selected["backend"] == "chat":
+        args = ["generate", "--backend", "chat", "-m", selected["model"]]
+        if selected["reasoning_effort"]:
+            # The CLI rechecks the live selector and refuses rather than lowering it.
+            args += ["--effort", selected["reasoning_effort"], "--strict-selection"]
+    else:
+        args = [
+            "agent",
+            "run",
+            "--backend",
+            "cowork",
+            "-m",
+            selected["model"],
+            "--effort",
+            selected["reasoning_effort"],
+            "--strict-selection",
+            "--background",
+        ]
+    args += ["--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"]
+    return {"selected": selected, "args": args, "chat_env": chat_env, "wire": wire_data}
+
+
+def _send(row, plan, client, **extra):
+    """Write the intent, make exactly one call, then bind or classify its outcome."""
+    folder, args = row["folder"], plan["args"]
+    intent = {
+        **_identity(row),
+        "at": records._now(),
+        "local_invocation_id": str(uuid.uuid4()),
+        "wire_sha256": row["request"]["wire_sha256"],
+        "args": args,
+        "authorized_calls": 1,
+        "selection": plan["selected"],
+        **({"chat_env": plan["chat_env"]} if plan["chat_env"] is not None else {}),
+        **extra,
+    }
+    records._write_record(folder / "intent.json", intent)
+    try:
+        result = client.call(args, input_data=plan["wire"])
+    except subprocess.TimeoutExpired as error:
+        partial = subprocess.CompletedProcess(
+            args, -1, error.stdout or b"", error.stderr or b""
+        )
+        _archive(folder, "launch", partial)
+        _attempt(row, partial, outcome="timeout")
+        raise M365ResearchError(
+            "The local launch timed out; service liveness is unknown. Preserve this guard and reconcile, not resubmit."
+        ) from error
+    except OSError as error:
+        partial = subprocess.CompletedProcess(args, -1, b"", str(error).encode("utf-8"))
+        _archive(folder, "launch", partial)
+        _attempt(row, partial, outcome="local_error")
+        raise M365ResearchError(
+            "Launch failed locally; preserve the guard and establish whether dispatch occurred."
+        ) from error
+    _archive(folder, "launch", result)
+    _attempt(row, result)
+    if result.returncode:
+        try:
+            error = _decode(result.stderr, "CLI error")
+        except M365ResearchError:
+            error = {}
+        chat = plan["selected"]["backend"] == "chat"
+        refusals = {"strict_selection_failed"}
+        if chat:
+            # Only the CLI's Chat effort check raises it, before anything is sent.
+            refusals.add("effort_control_unavailable")
+        if (
+            error.get("code") in refusals
+            and result.returncode == 2
+            # An HTTP error also exits 2, with its status; a local refusal has none.
+            and "status" not in error
+        ):
+            return _failure(
+                row,
+                "not_started",
+                "The CLI refused the exact model/effort selection before dispatch.",
+                "private/launch.stderr",
+            )
+        if (
+            chat
+            and error.get("code") == "m365_throttled"
+            and result.returncode == 1
+            and not (result.stdout or b"").strip()
+        ):
+            # M365 answers a throttled turn with its refusal, not the model's work.
+            return _failure(
+                row,
+                "not_started",
+                "M365 throttled this account before the model answered; wait for the throttle to lift.",
+                "private/launch.stderr",
+            )
+        raise M365ResearchError(
+            "CLI launch failed; the preserved invocation remains unknown until reconciled."
+        )
+    response = _result(result, "Launch response")
+    return _bind_launch(row, response)
+
+
 def launch(
     *,
     root,
@@ -865,121 +1060,15 @@ def launch(
         records._lock(records._absolute_path(root) / ".m365-dispatch"),
     ):
         row = _load(folder, project)
-        if row["intent"] or row["completion"] or row["failure"]:
+        wire_data = _undispatched(row)
+        if row["request"].get("wave_id"):
             raise M365ResearchError(
-                "This request has an invocation or terminal record. Reconcile it; never relaunch."
+                "This request is a wave lane; dispatch it with launch-wave."
             )
-        wire_data = records._checked_bytes(
-            folder / "wire.md", row["request"]["wire_sha256"]
-        )
         client = client or M365Client()
-        usage = _result(client.call(["--usage"]), "Installed M365 CLI contract")
-        flags = {
-            command.get("name"): {flag.get("name") for flag in command.get("flags", [])}
-            for command in usage.get("commands", [])
-        }
-        if (
-            "--strict-selection" not in flags.get("agent run", set())
-            or "--message-id" not in flags.get("agent status", set())
-            or "--verbatim-stdin" not in flags.get("agent run", set())
-            or "--verbatim-stdin" not in flags.get("generate", set())
-        ):
-            raise M365ResearchError(
-                "The installed CLI lacks strict selection, exact-message retrieval, or verbatim stdin. Upgrade this adapter before inference."
-            )
+        _cli_contract(client)
         fresh = diagnose(client=client)
-        request = row["request"]
-        selected = select_model(
-            fresh,
-            profile=request["profile"],
-            role=request["role"],
-            model_id=request["selection"]["model"],
-        )
-        for field in ("backend", "model", "reasoning_effort", "effort_control"):
-            if selected[field] != request["selection"][field]:
-                raise M365ResearchError(
-                    "Live capabilities differ from the frozen selection; prepare a newly bound packet."
-                )
-        _check_one_turn(fresh, selected, wire_data)
-        chat_env = _chat_env(accept_chat_env) if selected["backend"] == "chat" else None
-        if selected["backend"] == "chat":
-            args = ["generate", "--backend", "chat", "-m", selected["model"]]
-            if selected["reasoning_effort"]:
-                # The CLI rechecks the live selector and refuses rather than lowering it.
-                args += ["--effort", selected["reasoning_effort"], "--strict-selection"]
-        else:
-            args = [
-                "agent",
-                "run",
-                "--backend",
-                "cowork",
-                "-m",
-                selected["model"],
-                "--effort",
-                selected["reasoning_effort"],
-                "--strict-selection",
-                "--background",
-            ]
-        args += ["--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"]
-        intent = {
-            **_identity(row),
-            "at": records._now(),
-            "local_invocation_id": str(uuid.uuid4()),
-            "wire_sha256": request["wire_sha256"],
-            "args": args,
-            "authorized_calls": 1,
-            "selection": selected,
-            **({"chat_env": chat_env} if chat_env is not None else {}),
-        }
-        records._write_record(folder / "intent.json", intent)
-        try:
-            result = client.call(args, input_data=wire_data)
-        except subprocess.TimeoutExpired as error:
-            partial = subprocess.CompletedProcess(
-                args, -1, error.stdout or b"", error.stderr or b""
-            )
-            _archive(folder, "launch", partial)
-            _attempt(row, partial, outcome="timeout")
-            raise M365ResearchError(
-                "The local launch timed out; service liveness is unknown. Preserve this guard and reconcile, not resubmit."
-            ) from error
-        except OSError as error:
-            partial = subprocess.CompletedProcess(
-                args, -1, b"", str(error).encode("utf-8")
-            )
-            _archive(folder, "launch", partial)
-            _attempt(row, partial, outcome="local_error")
-            raise M365ResearchError(
-                "Launch failed locally; preserve the guard and establish whether dispatch occurred."
-            ) from error
-        _archive(folder, "launch", result)
-        _attempt(row, result)
-        if result.returncode:
-            try:
-                error = _decode(result.stderr, "CLI error")
-            except M365ResearchError:
-                error = {}
-            refusals = {"strict_selection_failed"}
-            if selected["backend"] == "chat":
-                # Only the CLI's Chat effort check raises it, before anything is sent.
-                refusals.add("effort_control_unavailable")
-            if (
-                error.get("code") in refusals
-                and result.returncode == 2
-                # An HTTP error also exits 2, with its status; a local refusal has none.
-                and "status" not in error
-            ):
-                return _failure(
-                    row,
-                    "not_started",
-                    "The CLI refused the exact model/effort selection before dispatch.",
-                    "private/launch.stderr",
-                )
-            raise M365ResearchError(
-                "CLI launch failed; the preserved invocation remains unknown until reconciled."
-            )
-        response = _result(result, "Launch response")
-        return _bind_launch(row, response)
+        return _send(row, _preflight(row, fresh, accept_chat_env, wire_data), client)
 
 
 def reconcile(*, root, project, request_id, evidence_file=None, reason=None):
@@ -1443,6 +1532,33 @@ def _next_roles(rows):
 def status(*, root, project):
     base = _base(root, project)
     rows = _rows(base, project)
+    waves = []
+    for wave in _waves(base, project):
+        lanes = [
+            row for row in rows if row["request"].get("wave_id") == wave["wave_id"]
+        ]
+        launched = bool(_wave_launches(base, wave["wave_id"]))
+        waves.append(
+            {
+                "wave_id": wave["wave_id"],
+                "action_id": wave["action_id"],
+                "phase": wave["phase"],
+                "profile": wave["profile"],
+                "input_revision": wave["input_revision"],
+                "launches": len(_wave_launches(base, wave["wave_id"])),
+                "lanes": [
+                    {
+                        "request_id": row["request"]["request_id"],
+                        "role": row["request"]["role"],
+                        "model": row["request"]["selection"]["model"],
+                        "family": _family(row["request"]["selection"]["model"]),
+                        "status": row["status"],
+                    }
+                    for row in lanes
+                ],
+                "next": _wave_next(wave, lanes, launched),
+            }
+        )
     return {
         "project": project,
         "backend": "m365",
@@ -1452,6 +1568,7 @@ def status(*, root, project):
                 "action_id": row["request"]["action_id"],
                 "role": row["request"]["role"],
                 "profile": row["request"]["profile"],
+                "wave_id": row["request"].get("wave_id"),
                 "status": row["status"],
                 "selection": row["request"]["selection"],
                 "agent_id": row["launch"]["agent_id"] if row["launch"] else None,
@@ -1462,6 +1579,7 @@ def status(*, root, project):
             }
             for row in rows
         ],
+        "waves": waves,
         "next_roles": _next_roles(rows),
         "note": "Local state and advisory role choices only, not liveness, spending authorization or mathematical acceptance. The existing proof graph selects the next bounded action.",
     }
@@ -1559,6 +1677,347 @@ def record_failure(*, root, project, request_id, outcome, reason, evidence_file)
         return _failure(row, outcome, reason, "private/collect-0000.stderr")
 
 
+def _wave_dir(base, wave_id):
+    try:
+        if str(uuid.UUID(wave_id)) != wave_id:
+            raise ValueError("Noncanonical UUID")
+    except (ValueError, AttributeError) as error:
+        raise M365ResearchError("Use the exact lowercase wave UUID.") from error
+    return base / "waves" / wave_id
+
+
+def _load_wave(base, project, wave_id):
+    path = _wave_dir(base, wave_id) / "wave.json"
+    if not path.exists():
+        raise M365ResearchError(f"Unknown M365 wave: {wave_id}")
+    wave = records._read_record(path)
+    if (
+        wave.get("format") != WAVE_FORMAT
+        or wave.get("project") != project
+        or wave.get("wave_id") != wave_id
+    ):
+        raise M365ResearchError(f"M365 wave identity mismatch: {path}")
+    return wave
+
+
+def _wave_launches(base, wave_id):
+    return sorted(_wave_dir(base, wave_id).glob("launch-*.json"))
+
+
+def _waves(base, project):
+    directory = base / "waves"
+    if not directory.exists():
+        return []
+    waves = [
+        _load_wave(base, project, path.name)
+        for path in directory.iterdir()
+        if path.is_dir()
+    ]
+    return sorted(waves, key=lambda wave: wave["created_at"])
+
+
+def _throttle_env():
+    """Lane processes share the account's turn budget; explicit settings win."""
+    return {name: os.environ.get(name) or value for name, value in THROTTLE_ENV.items()}
+
+
+def _recent_dispatches(root, hours=24):
+    """Invocations this root started recently; each Chat call opens a conversation."""
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    count = 0
+    for path in records._absolute_path(root).glob("*/m365/requests/*/intent.json"):
+        try:
+            started = datetime.fromisoformat(records._read_record(path)["at"])
+        except (M365ResearchError, KeyError, TypeError, ValueError):
+            started = None
+        # An unreadable intent still counts: the guard errs toward fewer calls.
+        count += started is None or started >= since
+    return count
+
+
+def _check_review_families(wave, lanes):
+    """In ultra, two or more reviews of one candidate span two model families."""
+    if wave["profile"] != "ultra":
+        return
+    reviews = {}
+    for row in lanes:
+        request = row["request"]
+        if request["role"] in REVIEW_ROLES:
+            reviews.setdefault(request["candidate_sha256"], []).append(
+                _family(request["selection"]["model"])
+            )
+    for families in reviews.values():
+        if len(families) > 1 and len(set(families)) < 2:
+            raise M365ResearchError(
+                "Ultra reviews of one candidate need at least two model families (for example Astra and Fable)."
+            )
+
+
+def wave_open(
+    *, root, project, action_id, phase, profile="ultra", input_revision=None, note=None
+):
+    profile = _profile(profile)
+    records._text(action_id, "Action ID")
+    if phase not in WAVE_PHASES:
+        raise M365ResearchError("Unknown wave phase.")
+    if input_revision is not None and (
+        type(input_revision) is not int or input_revision < 1
+    ):
+        raise M365ResearchError("Graph revision must be positive.")
+    base = _base(root, project)
+    with records._lock(base):
+        rows = _rows(base, project)
+        related = [row for row in rows if row["request"]["action_id"] == action_id]
+        if any(row["status"] == "delivered" for row in related):
+            raise M365ResearchError(
+                "The delivered result needs coordinator assessment, not another model request."
+            )
+        if any(row["status"] in PENDING for row in rows):
+            raise M365ResearchError(
+                "An M365 request or wave lane is pending; finish or reconcile it before opening a wave."
+            )
+        wave_id = str(uuid.uuid4())
+        wave = {
+            "format": WAVE_FORMAT,
+            "project": project,
+            "wave_id": wave_id,
+            "created_at": records._now(),
+            "action_id": action_id,
+            "input_revision": input_revision,
+            "profile": profile,
+            "phase": phase,
+            "note": note,
+        }
+        directory = _wave_dir(base, wave_id)
+        directory.mkdir(parents=True)
+        records._write_record(directory / "wave.json", wave)
+    return {**wave, "status": "open", "inference_started_by_recorder": False}
+
+
+def launch_wave(
+    *,
+    root,
+    project,
+    wave_id,
+    authorized=False,
+    max_calls=None,
+    max_concurrent=4,
+    stagger_seconds=2.0,
+    daily_limit=150,
+    client=None,
+    accept_chat_env=(),
+):
+    if authorized is not True:
+        raise M365ResearchError(
+            "Launching a wave sends every prepared lane to M365. Explicit --authorize-m365 is required."
+        )
+    if type(max_calls) is not int or max_calls < 1:
+        raise M365ResearchError(
+            "State the action's call ceiling with --max-calls; it covers every M365 call for this action."
+        )
+    if type(max_concurrent) is not int or not 1 <= max_concurrent <= 8:
+        raise M365ResearchError("Concurrent lanes must be between 1 and 8.")
+    if type(daily_limit) is not int or daily_limit < 1:
+        raise M365ResearchError("The daily call limit must be positive.")
+    if not isinstance(stagger_seconds, (int, float)) or not (
+        0 <= stagger_seconds <= 60
+    ):
+        raise M365ResearchError("Stagger lane starts by 0 to 60 seconds.")
+    base = _base(root, project)
+    with (
+        records._lock(base),
+        records._lock(records._absolute_path(root) / ".m365-dispatch"),
+    ):
+        wave = _load_wave(base, project, wave_id)
+        rows = _rows(base, project)
+        lanes = [row for row in rows if row["request"].get("wave_id") == wave_id]
+        if not lanes:
+            raise M365ResearchError("The wave has no prepared lanes.")
+        if any(row["status"] == "launch_unknown" for row in lanes):
+            raise M365ResearchError(
+                "A lane's launch is unknown; reconcile it before dispatching the rest."
+            )
+        ready = [row for row in lanes if row["status"] == "prepared"]
+        if not ready:
+            raise M365ResearchError("Every lane of this wave has been dispatched.")
+        if any(
+            row["status"] in PENDING and row["request"].get("wave_id") != wave_id
+            for row in rows
+        ):
+            raise M365ResearchError(
+                "An M365 request outside this wave is pending; reconcile it first."
+            )
+        used = sum(
+            1
+            for row in rows
+            if row["request"]["action_id"] == wave["action_id"] and row["intent"]
+        )
+        if used + len(ready) > max_calls:
+            raise M365ResearchError(
+                f"This would be call {used + len(ready)} for action {wave['action_id']}, over --max-calls {max_calls}."
+            )
+        recent = _recent_dispatches(root)
+        if recent + len(ready) > daily_limit:
+            raise M365ResearchError(
+                f"{recent} M365 calls started from this root in the last 24 hours; {len(ready)} more would pass --daily-limit {daily_limit}."
+            )
+        _check_review_families(wave, lanes)
+        buffers = {row["request"]["request_id"]: _undispatched(row) for row in ready}
+        client = client or M365Client(env=_throttle_env())
+        _cli_contract(client)
+        fresh = diagnose(client=client)
+        # Every lane is checked before any is sent.
+        plans = [
+            (
+                row,
+                _preflight(
+                    row, fresh, accept_chat_env, buffers[row["request"]["request_id"]]
+                ),
+            )
+            for row in ready
+        ]
+        launch_name = f"launch-{len(_wave_launches(base, wave_id)) + 1:04d}"
+        authorization = {
+            "wave_id": wave_id,
+            "at": records._now(),
+            "action_id": wave["action_id"],
+            "max_calls": max_calls,
+            "calls_before": used,
+            "max_concurrent": max_concurrent,
+            "stagger_seconds": stagger_seconds,
+            "daily_limit": daily_limit,
+            "lanes": [row["request"]["request_id"] for row, _ in plans],
+            "client_env": getattr(client, "env", None),
+        }
+        records._write_record(
+            _wave_dir(base, wave_id) / (launch_name + ".json"), authorization
+        )
+        throttled = threading.Event()
+
+        def run(row, plan):
+            if throttled.is_set():
+                return {"status": "held"}
+            try:
+                outcome = _send(
+                    row,
+                    plan,
+                    client,
+                    wave_id=wave_id,
+                    wave_launch=launch_name,
+                    client_env=getattr(client, "env", None),
+                )
+            except M365ResearchError as error:
+                return {"status": "launch_unknown", "error": str(error)}
+            if outcome.get("status") == "not_started" and "throttled" in str(
+                outcome.get("reason")
+            ):
+                throttled.set()
+            return outcome
+
+        futures = []
+        with ThreadPoolExecutor(max_workers=max_concurrent) as pool:
+            for index, (row, plan) in enumerate(plans):
+                if throttled.is_set():
+                    break
+                if index and stagger_seconds:
+                    time.sleep(stagger_seconds)
+                futures.append((row, pool.submit(run, row, plan)))
+        outcomes = {
+            row["request"]["request_id"]: future.result() for row, future in futures
+        }
+        results = []
+        for row, plan in plans:
+            outcome = outcomes.get(row["request"]["request_id"], {"status": "held"})
+            results.append(
+                {
+                    "request_id": row["request"]["request_id"],
+                    "role": row["request"]["role"],
+                    "model": plan["selected"]["model"],
+                    "backend": plan["selected"]["backend"],
+                    "status": outcome.get("status"),
+                    **({"error": outcome["error"]} if "error" in outcome else {}),
+                    **({"reason": outcome["reason"]} if "reason" in outcome else {}),
+                }
+            )
+    unknown = [lane for lane in results if lane["status"] == "launch_unknown"]
+    return {
+        "wave_id": wave_id,
+        "phase": wave["phase"],
+        "launch": launch_name,
+        "lanes": results,
+        "throttled": throttled.is_set(),
+        "held": [lane["request_id"] for lane in results if lane["status"] == "held"],
+        "unknown": [lane["request_id"] for lane in unknown],
+        "mathematical_acceptance": "not_assessed",
+        "note": "Held lanes were never sent; launch the wave again once the throttle lifts. Unknown lanes need reconcile, never relaunch.",
+    }
+
+
+def collect_wave(*, root, project, wave_id, wait=False, client=None):
+    base = _base(root, project)
+    wave = _load_wave(base, project, wave_id)
+    lanes = [
+        row for row in _rows(base, project) if row["request"].get("wave_id") == wave_id
+    ]
+    if not lanes:
+        raise M365ResearchError("The wave has no lanes.")
+    results = []
+    for row in lanes:
+        request_id = row["request"]["request_id"]
+        lane = {
+            "request_id": request_id,
+            "role": row["request"]["role"],
+            "model": row["request"]["selection"]["model"],
+        }
+        if row["status"] in {"prepared", "launch_unknown"}:
+            results.append({**lane, "status": row["status"]})
+            continue
+        try:
+            outcome = collect(
+                root=root,
+                project=project,
+                request_id=request_id,
+                wait=wait,
+                client=client,
+            )
+        except M365ResearchError as error:
+            results.append({**lane, "status": "error", "error": str(error)})
+            continue
+        results.append({**lane, "status": outcome.get("status")})
+    return {
+        "wave_id": wave_id,
+        "phase": wave["phase"],
+        "lanes": results,
+        "mathematical_acceptance": "not_assessed",
+    }
+
+
+def _wave_next(wave, lanes, launched):
+    if not lanes:
+        return "add lanes"
+    if not launched or any(row["status"] == "prepared" for row in lanes):
+        return "launch"
+    if any(row["status"] in {"launch_unknown", "launched"} for row in lanes):
+        return "collect"
+    if any(row["status"] == "delivered" for row in lanes):
+        return "assess"
+    dispositions = {
+        row["assessment"]["disposition"] for row in lanes if row["assessment"]
+    }
+    if "replan" in dispositions:
+        return "frame"
+    if "repair" in dispositions:
+        return "repair"
+    return {
+        "frame": "draft",
+        "draft": "screen",
+        "screen": "audit",
+        "repair": "screen",
+        "audit": "synthesis",
+        "synthesis": None,
+    }[wave["phase"]]
+
+
 def _parser():
     parser = argparse.ArgumentParser(
         description="Opt-in M365 research: prepare is model-free; launch authorizes exactly one guarded dispatch."
@@ -1577,7 +2036,9 @@ def _parser():
     )
     prepared.add_argument("--catalog", type=Path, required=True)
     for command in (select, prepared):
-        command.add_argument("--profile", choices=PROFILES, default="ensemble-ultra")
+        command.add_argument(
+            "--profile", choices=PROFILES + tuple(PROFILE_ALIASES), default="ultra"
+        )
         command.add_argument("--role", choices=ROLES, default="construction")
         command.add_argument("--model", dest="model_id")
     prepared.add_argument("--action-id", required=True)
@@ -1598,18 +2059,47 @@ def _parser():
     prepared.add_argument("--context-note")
     prepared.add_argument("--migration-note")
     prepared.add_argument("--max-packet-bytes", type=int)
+    prepared.add_argument(
+        "--wave", dest="wave_id", help="Add this lane to an open wave."
+    )
+    opened = commands.add_parser(
+        "wave-open", help="Open a wave: parallel lanes for one action and phase."
+    )
+    opened.add_argument("--action-id", required=True)
+    opened.add_argument("--phase", choices=WAVE_PHASES, required=True)
+    opened.add_argument(
+        "--profile", choices=PROFILES + tuple(PROFILE_ALIASES), default="ultra"
+    )
+    opened.add_argument("--input-revision", type=int)
+    opened.add_argument("--note")
+    waved = commands.add_parser(
+        "launch-wave",
+        help="Authorize one concurrent dispatch of every prepared lane in a wave.",
+    )
+    waved.add_argument("--wave", dest="wave_id", required=True)
+    waved.add_argument("--authorize-m365", dest="authorized", action="store_true")
+    waved.add_argument("--max-calls", type=int, required=True)
+    waved.add_argument("--max-concurrent", type=int, default=4)
+    waved.add_argument("--stagger-seconds", type=float, default=2.0)
+    waved.add_argument("--daily-limit", type=int, default=150)
+    gathered = commands.add_parser(
+        "collect-wave", help="Collect every dispatched lane of a wave; never resubmit."
+    )
+    gathered.add_argument("--wave", dest="wave_id", required=True)
+    gathered.add_argument("--wait", action="store_true")
     launched = commands.add_parser(
         "launch", help="Authorize one dispatch of an already frozen approved packet."
     )
     launched.add_argument("--authorize-m365", dest="authorized", action="store_true")
-    launched.add_argument(
-        "--accept-chat-env",
-        dest="accept_chat_env",
-        action="append",
-        default=[],
-        metavar="NAME",
-        help="Accept one inherited variable that changes how a Chat turn is served; recorded in the intent.",
-    )
+    for command in (launched, waved):
+        command.add_argument(
+            "--accept-chat-env",
+            dest="accept_chat_env",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="Accept one inherited variable that changes how a Chat turn is served; recorded in the intent.",
+        )
     collected = commands.add_parser(
         "collect", help="Read the same bound invocation; never resubmit."
     )
@@ -1640,6 +2130,9 @@ def _parser():
     failed.add_argument("--evidence-file", type=Path, required=True)
     for command in (
         prepared,
+        opened,
+        waved,
+        gathered,
         launched,
         collected,
         reconciled,
@@ -1652,7 +2145,7 @@ def _parser():
         command.add_argument("--project", required=True)
     for command in (launched, collected, reconciled, assessed, cleaned, failed):
         command.add_argument("--request", dest="request_id", required=True)
-    for command in (discovery, launched, collected, cleaned):
+    for command in (discovery, launched, collected, cleaned, waved, gathered):
         command.add_argument("--launcher", type=Path)
         command.add_argument("--timeout-seconds", type=int, default=1800)
     return parser
@@ -1665,7 +2158,14 @@ def main(argv=None, *, stdout=None, stderr=None):
     args = vars(_parser().parse_args(argv))
     command = args.pop("command")
     try:
-        if command in {"diagnose", "launch", "collect", "cleanup"}:
+        if command in {
+            "diagnose",
+            "launch",
+            "collect",
+            "cleanup",
+            "launch-wave",
+            "collect-wave",
+        }:
             launcher = args.pop("launcher")
             timeout = args.pop("timeout_seconds")
             if timeout <= 0:
@@ -1677,6 +2177,7 @@ def main(argv=None, *, stdout=None, stderr=None):
                 if launcher
                 else None,
                 timeout,
+                env=_throttle_env() if command == "launch-wave" else None,
             )
         if command in {"select", "prepare"}:
             args["catalog"] = records._read_json(args["catalog"])
@@ -1697,6 +2198,9 @@ def main(argv=None, *, stdout=None, stderr=None):
             "status": status,
             "cleanup": cleanup,
             "reconcile": reconcile,
+            "wave-open": wave_open,
+            "launch-wave": launch_wave,
+            "collect-wave": collect_wave,
             "record-failure": record_failure,
         }[command]
         result = operation(**args)
@@ -1705,7 +2209,8 @@ def main(argv=None, *, stdout=None, stderr=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             records._write_once(path, records._json(result).encode("utf-8"))
         stdout.write(records._json(result))
-        return 0
+        # A wave lane whose launch is unknown needs reconciliation, never a rerun.
+        return 1 if isinstance(result, dict) and result.get("unknown") else 0
     except (
         M365ResearchError,
         OSError,

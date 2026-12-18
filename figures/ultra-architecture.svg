@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="title desc">
+  <title id="title">M365 ultra: parallel waves, independent lanes</title>
+  <desc id="desc">A draft wave runs Astra and Fable lanes in parallel on the same frozen packet. A screen wave reviews each candidate with both model families and repairs named gaps. An audit wave runs three fresh audits, then Astra writes it up. A clean result is an audited candidate for the proof graph; a throttle holds unsent lanes and an unknown lane is reconciled, never rerun.</desc>
+  <style>
+    .label { font: 700 13px Consolas, 'Courier New', monospace; letter-spacing: 1.4px; }
+    .heading { font: 700 39px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
+    .step { font: 700 23px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
+    .body { font: 17px 'Segoe UI', Arial, sans-serif; fill: #cbd5e1; }
+    .lane { font: 600 14px 'Segoe UI', Arial, sans-serif; }
+    .connector { fill: none; stroke: #64748b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect x="1" y="1" width="958" height="386" rx="26" fill="#020617" stroke="#334155" stroke-width="2"/>
+  <text class="label" x="36" y="43" fill="#c4b5fd">02 / M365 ULTRA</text>
+  <text class="heading" x="36" y="87">Parallel waves, independent lanes</text>
+  <rect x="740" y="33" width="184" height="27" rx="13.5" fill="#211938" stroke="#635389"/>
+  <text class="label" x="832" y="51" text-anchor="middle" fill="#c4b5fd">M365 DEFAULT</text>
+
+  <path class="connector" d="M315 187h22m-6-6 6 6-6 6m292-6h22m-6-6 6 6-6 6M788 259v24H255v22m450-22v22"/>
+  <rect x="36" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
+  <rect x="344" y="114" width="272" height="146" rx="14" fill="#0e1223" stroke="#334155"/>
+  <rect x="652" y="114" width="272" height="146" rx="14" fill="#11203a" stroke="#365988"/>
+
+  <text class="label" x="54" y="143" fill="#cbd5e1">01 / DRAFT WAVE</text>
+  <rect x="50" y="154" width="244" height="22" rx="6" fill="#11203a"/>
+  <rect x="50" y="180" width="244" height="22" rx="6" fill="#11203a"/>
+  <rect x="50" y="206" width="244" height="22" rx="6" fill="#211938"/>
+  <rect x="50" y="232" width="244" height="22" rx="6" fill="#241c13"/>
+  <text class="lane" x="62" y="170" fill="#93c5fd">Astra · strategy A</text>
+  <text class="lane" x="62" y="196" fill="#93c5fd">Astra · strategy B</text>
+  <text class="lane" x="62" y="222" fill="#c4b5fd">Fable · alternative</text>
+  <text class="lane" x="62" y="248" fill="#fcd34d">Counterexample search</text>
+
+  <text class="label" x="362" y="143" fill="#94a3b8">02 / SCREEN + REPAIR</text>
+  <text class="step" x="362" y="181">Cross-family review</text>
+  <text class="body" x="362" y="212">Astra and Fable check each</text>
+  <text class="body" x="362" y="235">candidate; fix named gaps</text>
+
+  <text class="label" x="670" y="143" fill="#93c5fd">03 / AUDIT + SYNTHESIS</text>
+  <text class="step" x="670" y="181">Three fresh audits</text>
+  <text class="body" x="670" y="212">Every scope covered,</text>
+  <text class="body" x="670" y="235">then Astra writes it up</text>
+
+  <rect x="36" y="305" width="438" height="60" rx="12" fill="#10231f" stroke="#3b8463"/>
+  <rect x="486" y="305" width="438" height="60" rx="12" fill="#241c13" stroke="#77532c"/>
+  <text class="label" x="54" y="328" fill="#86efac">IF CLEAN</text>
+  <text class="body" x="54" y="351">Audited candidate; the proof graph decides</text>
+  <text class="label" x="504" y="328" fill="#fcd34d">IF THROTTLED OR UNKNOWN</text>
+  <text class="body" x="504" y="351">Hold unsent lanes; reconcile, never rerun</text>
+</svg>

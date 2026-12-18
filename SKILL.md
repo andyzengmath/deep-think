@@ -1,6 +1,6 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 max-strict and Fable/Astra ensemble-ultra profiles. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
+description: "Run persistent mathematical research with host-native Astra agents by default, or explicitly authorized M365 profiles: max (Astra only) and ultra (parallel Astra/Fable waves). Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
@@ -9,8 +9,9 @@ By default, use the controlling host's native research-agent capability, not
 Azure OpenAI or an independently authenticated API wrapper. The native Python
 recorder prepares immutable packets and reconciles results; it never calls a
 model. Explicitly authorized M365 execution is a separate opt-in backend,
-not automatic failover. Its `launch` command dispatches one guarded request
-through the already installed `m365-copilot-api`. Preparation is never research.
+not automatic failover. Its `launch` command dispatches one guarded request,
+and `launch-wave` one authorized wave of parallel lanes, through the already
+installed `m365-copilot-api`. Preparation is never research.
 
 ## Start or resume
 
@@ -41,10 +42,12 @@ namespace without replacing native records or the proof graph.
 
 | Profile | Role allocation |
 | --- | --- |
-| `max-strict` | Advertised Astra 6.3, then 6.2, then 6, at `max` for every role. |
-| `ensemble-ultra` (M365 default) | Fable for landscape/counterexample; Astra/max for construction, audit, repair, and synthesis. |
+| `max` | Advertised Astra 6.3, then 6.2, then 6, at `max` for every role, one request at a time. |
+| `ultra` (M365 default) | Parallel **waves** of lanes on Copilot Chat: GPT-6.3 Astra and Fable at `max`. By default Fable takes landscape/counterexample and Astra the rest; a lane may name either with `--model`. |
 
-`ensemble-ultra` is an orchestration profile, not a new provider effort.
+The names are profiles, not provider efforts: M365 has no `ultra` effort,
+and every lane asks for `max`. `max-strict` and `ensemble-ultra` remain
+accepted aliases.
 Fable prefers runtime/max when advertised. Fable and Astra use Chat `max`
 only where the live model selector offers it; launch rechecks it with
 `--strict-selection`, and the receipt keeps it as requested, not observed.
@@ -62,6 +65,15 @@ requests require a frozen candidate and canonical scopes. Read the original
 task/message with `collect`; record a local `assess` disposition separately
 from theorem acceptance. `status` recommends roles but never dispatches them.
 The graph coordinator owns action selection, budgets, and publication gates.
+
+For an `ultra` wave, run `m365 wave-open --phase draft` (or frame, screen,
+repair, audit, synthesis), then `prepare --wave ID` once per lane. Then run
+`launch-wave --authorize-m365 --max-calls N` to send every lane together
+under that ceiling. Use `collect-wave` to read the results, and assess each
+lane before the next wave. Keep draft lanes independent. Give each candidate
+reviews from at least two model families, and finish with fresh audits.
+[The wave protocol](references/m365-backend.md#ultra-waves) gives the
+phases, defaults, and stop rules.
 
 ## Execute one native turn
 

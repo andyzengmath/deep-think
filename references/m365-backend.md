@@ -15,7 +15,7 @@ python "<skill-dir>\scripts\deep_think.py" m365 diagnose `
   --output "m365-catalog.json"
 
 python "<skill-dir>\scripts\deep_think.py" m365 select `
-  --catalog "m365-catalog.json" --profile ensemble-ultra --role landscape
+  --catalog "m365-catalog.json" --profile ultra --role landscape
 ```
 
 `diagnose` makes a metadata query, not an inference request. The catalog
@@ -24,23 +24,27 @@ output is immutable at its selected path; use a new path for a new observation.
 
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
-| `max-strict` | Astra/max | Astra/max |
-| `ensemble-ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max |
+| `max` | Astra/max | Astra/max |
+| `ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max; a lane may name Fable with `--model` |
 
-`ensemble-ultra` is the default profile within this opt-in backend; installing
+`ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
+It runs one request at a time like `max`, or parallel [waves](#ultra-waves).
+The names are profiles, not efforts: M365 offers no `ultra` effort, and every
+lane asks for `max`. The earlier names `max-strict` and `ensemble-ultra` are
+still accepted and stay readable in existing records.
 Astra selection prefers advertised 6.3, then 6.2, then 6, and requires `max`.
 An ambiguous selection requires `--model` with an exact advertised ID.
 Runtime launch rechecks the live catalog and uses `--strict-selection`;
 it never translates an alias, lowers effort, or substitutes another family.
-`max-strict` cannot use Fable.
+`max` cannot use Fable.
 
 On Chat, only GPT-6.3 Astra and Fable take an effort; the CLI sends it as
 the web client's thinking level. Under `models --live`, their `efforts` are
 the levels this account's model selector offers now, with
 `effort_control: "thinking_level"` and a Chat section marked `"live": true`.
 Every other Chat model reports `efforts: []` and `unexposed`, and the CLI
-rejects `--effort` for it rather than silently ignoring it. `ensemble-ultra`
+rejects `--effort` for it rather than silently ignoring it. `ultra`
 names a research orchestration profile, not provider support for an `ultra`
 effort or a guarantee of greater compute. No model context tier/capacity is
 inferred from a catalog's character window.
@@ -72,8 +76,8 @@ Fable role. On a premium account not billed in Copilot credits, the selector
 offered neither Fable nor GPT-6.3 Astra; the Fable Chat tone answered as a GPT
 model on every route, and the GPT-6.3 Astra tone answered without reasoning
 ([proxy hypotheses §73 F221](https://github.com/cramt/m365-copilot-proxy/blob/main/docs/hypotheses.md)).
-So `ensemble-ultra` refuses its Fable roles there rather than run another
-family under Fable's name; `max-strict` uses Astra for every role.
+So `ultra` refuses its Fable roles there rather than run another
+family under Fable's name; `max` uses Astra for every role.
 
 **A Chat turn is served the CLI's default way, or refused.** m365-copilot-api
 and its in-process proxy also read variables that change how a Chat turn is
@@ -112,9 +116,93 @@ the route or choose a better root bridge.
 
 `status.next_roles` only recommends actions. It cannot dispatch, spend credits,
 accept a theorem, or bypass the graph's publication gate. Each model call
-needs separate explicit launch authorization; the CLI is not a budget ledger.
-Run all M365 calls one at a time. Dispatch/collection/cleanup are serialized
-within the chosen transcript root, not across unrelated roots or CLI users.
+needs explicit launch authorization; the CLI is not a budget ledger.
+Outside a wave, run M365 calls one at a time. Dispatch/collection/cleanup are
+serialized within the chosen transcript root, not across unrelated roots or
+CLI users. The lanes of one authorized wave are the only calls that run
+together.
+
+## Ultra waves
+
+A wave is one phase of one action, run as parallel lanes. Each lane is an
+ordinary frozen request, with its own packet, intent, bound receipt, and
+assessment; only dispatch is shared. Typical phases:
+
+| Phase | Lanes | Purpose |
+| --- | --- | --- |
+| `frame` | 1 Astra | Restate the exact problem, quantifiers, and success test. Misreading the problem is a leading failure. |
+| `draft` | 3–4 | Independent attempts on the same packet: Astra 6.3 with different strategies, Fable (`--model claude-fable`), and a counterexample lane. |
+| `screen` | 2 per candidate | Fresh reviews from two model families (Astra and Fable). |
+| `repair` | 1–2 | The best candidates, against named obligations. |
+| `audit` | 3 | Fresh final audits across both families. |
+| `synthesis` | 1 Astra | Exposition and citations for the surviving candidate. |
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" m365 wave-open `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --action-id "selected-action" --input-revision 12 --phase draft
+
+python "<skill-dir>\scripts\deep_think.py" m365 prepare --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --catalog "m365-catalog.json" --role construction --action-id "selected-action" `
+  --input-revision 12 --prompt-file "strategy-a.md" --source "complete-required-proof.md"
+
+python "<skill-dir>\scripts\deep_think.py" m365 launch-wave --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --authorize-m365 --max-calls 24
+
+python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug"
+```
+
+**What `launch-wave` checks first:**
+
+- It requires `--authorize-m365` and `--max-calls`. The ceiling counts every
+  M365 call already made for the action, plus this wave.
+- `--daily-limit` (default 150) counts the calls this root started in the
+  last 24 hours. M365 throttled one account after about 190 new conversations
+  in a day.
+- Every lane is rechecked against one live catalog before any lane is sent.
+- In `ultra`, two or more reviews of the same candidate must come from at
+  least two model families.
+
+**How it sends:**
+
+- Up to `--max-concurrent` lanes run at once (default 4, at most 8), with
+  starts spaced `--stagger-seconds` apart (default 2).
+- Each lane writes its intent before its own process starts and makes
+  exactly one call.
+- Lane processes run with `M365_AVOID_THROTTLING=1` and `M365_DEBUG=1`, unless
+  you set either yourself. All of them then wait on the account's shared turn
+  budget: about 100 turns, refilling about 1.6 a minute.
+
+**After a throttle or failure:**
+
+- A lane M365 throttles before the model answers is recorded `not_started`,
+  and no further lanes start.
+- Lanes that were never sent stay prepared. Running `launch-wave` again
+  later sends only those.
+- A lane whose outcome is unknown needs `reconcile`, never a rerun.
+  `launch-wave` exits 1 when any lane is unknown.
+- After a wave is launched, its lanes are fixed; open a new wave instead.
+
+**Between waves:** one open wave per project, and every delivered lane is
+assessed before the next wave opens. `status` lists each wave's lanes, their
+model families, and the advised next step: launch, collect, assess, or the
+next phase.
+
+**Independence and stopping.** Draft lanes never see each other's results.
+Votes and agreement between lanes don't establish a proof; reviews do. A
+stateful repair critic should be replaced by a fresh one every three rounds.
+
+Stop when:
+- three fresh audits pass with every scope covered;
+- a counterexample is confirmed by computation or two independent reviews;
+- the call ceiling is reached, which leaves the action unresolved;
+- one obligation needs a second repair, which calls for a replan.
+
+A clean wave yields an audited candidate. Accepting the theorem remains the
+coordinator's and the proof graph's decision.
 
 ## Freeze, authorize, collect
 
@@ -123,7 +211,7 @@ Keep the original absolute transcript root and stable project slug:
 ```powershell
 python "<skill-dir>\scripts\deep_think.py" m365 prepare `
   --root "C:\research\deep-think-transcripts" --project "project-slug" `
-  --catalog "m365-catalog.json" --profile ensemble-ultra --role construction `
+  --catalog "m365-catalog.json" --profile ultra --role construction `
   --action-id "selected-action" --input-revision 12 `
   --prompt-file "bounded-question.md" --source "complete-required-proof.md"
 
@@ -170,7 +258,7 @@ hypotheses, and required source applications in the assignment/source bodies:
 ```powershell
 python "<skill-dir>\scripts\deep_think.py" m365 prepare `
   --root "C:\research\deep-think-transcripts" --project "project-slug" `
-  --catalog "m365-catalog.json" --profile ensemble-ultra --role audit `
+  --catalog "m365-catalog.json" --profile ultra --role audit `
   --action-id "selected-action" --input-revision 13 `
   --prompt-file "audit-scopes.md" --source "complete-premises.md" `
   --candidate-file "candidate-proof.md" --scope "SCOPE-1" --scope "SCOPE-2" `
@@ -246,11 +334,14 @@ successful model call performs or certifies that gate.
 
 ## Identity, recovery, and record ownership
 
-Records live at `deep-think-transcripts\<project>\m365\requests\<uuid>\`.
+Records live at `deep-think-transcripts\<project>\m365\requests\<uuid>\`, and
+waves at `...\m365\waves\<uuid>\` (`wave.json` plus one `launch-NNNN.json`
+authorization per `launch-wave`).
 Keep native/legacy records unchanged. A first M365 request alongside them
 requires an explicit `--migration-note` after reconciling prior work.
-One pending M365 invocation blocks new preparation; an already delivered
-same-action result needs assessment, not regeneration.
+One pending M365 invocation blocks new preparation, except more lanes of the
+same open wave; an already delivered same-action result needs assessment,
+not regeneration.
 
 Requested settings, per-message observations, latest task snapshots, usage,
 model review, coordinator disposition, and mathematical acceptance are

@@ -389,7 +389,7 @@ function snippet(name, backend, scenario) {
   switch (name) {
     case "request.json": return J(Object.assign(
       { format: backend === "native" ? "deep-think-native-v1" : "deep-think-m365-v1", request_id: RID, action_id: action, input_revision: 12 },
-      backend === "m365" ? { profile: "ensemble-ultra" } : {},
+      backend === "m365" ? { profile: "ultra" } : {},
       { role: scenario.role, context_mode: audit ? "independent" : "continue", selection: SEL[backend] },
       audit && backend === "m365" ? { candidate_sha256: "9a0f2b61…", scopes: ["SCOPE-1", "SCOPE-2"] } : {},
       { packet_sha256: "3e9a41c0…" }, backend === "m365" ? { wire_sha256: "b1c07d9e…" } : {}));
@@ -595,7 +595,7 @@ const M365_PRESETS = {
 };
 let m365 = Object.assign({}, M365_PRESETS["Premium account today"]);
 let m365Preset = "Premium account today";
-let profile = "ensemble-ultra", role = "construction", picker = "native";
+let profile = "ultra", role = "construction", picker = "native";
 
 function toggle(label, on, onClick, disabled) {
   const b = document.createElement("button");
@@ -682,7 +682,7 @@ function chatRow(id, offered, maxOn) {
 }
 function chatMax(row) { return m365.live && row.offered !== false && row.control === "thinking_level" && row.efforts.includes("max"); }
 function m365Select() {
-  const advisory = profile === "ensemble-ultra" && (role === "landscape" || role === "counterexample");
+  const advisory = profile === "ultra" && (role === "landscape" || role === "counterexample");
   const trail = [];
   if (!advisory) {
     const runtime = [{ id: "gpt-6.3-astra", listed: m365.rt63 }, { id: "gpt-6.2-astra", listed: m365.rt62 }];
@@ -735,7 +735,7 @@ function renderM365Inputs() {
   box.appendChild(presetBar(Object.keys(M365_PRESETS), m365Preset, n => { m365 = Object.assign({}, M365_PRESETS[n]); m365Preset = n; renderPicker(); }));
   const sel = document.createElement("div");
   sel.className = "selects";
-  sel.innerHTML = `<label><span class="label">Profile</span><select id="prof"><option value="ensemble-ultra">ensemble-ultra</option><option value="max-strict">max-strict</option></select></label>
+  sel.innerHTML = `<label><span class="label">Profile</span><select id="prof"><option value="ultra">ultra</option><option value="max">max</option></select></label>
     <label><span class="label">Role</span><select id="role">${["landscape", "construction", "counterexample", "audit", "repair", "synthesis"].map(r => `<option>${r}</option>`).join("")}</select></label>
     <label><span class="label">Model selector</span><select id="live"><option value="1">readable</option><option value="0">unreadable</option></select></label>`;
   box.appendChild(sel);
