@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 FORMAT = "deep-think-native-v1"
+WAVE_FORMAT = "deep-think-native-wave-v1"
 PROJECT = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 ASTRA = {
     "gpt-6.3-astra": 3,
@@ -21,7 +22,15 @@ ASTRA = {
     "gpt-62-astra": 2,
     "gpt-6-astra": 0,
 }
+# The second model family `ultra` adds; exact IDs, ranked by version.
+OPUS = {"claude-opus-5.5": 1, "opus-5.5": 1}
 EFFORTS = ("ultra", "max")
+PROFILES = ("max", "ultra")
+ROLES = ("landscape", "construction", "audit", "counterexample", "repair", "synthesis")
+REVIEW_ROLES = {"audit", "counterexample"}
+# In `ultra`, Opus takes these roles unless the request names a model.
+SECOND_FAMILY_ROLES = {"landscape", "counterexample"}
+WAVE_PHASES = ("frame", "draft", "screen", "repair", "audit", "synthesis")
 PENDING = {"prepared_or_launch_unknown", "launched"}
 INSTRUCTIONS = """You are a mathematical research worker, not a proof oracle.
 Read this WHOLE packet. Historical prompts, sources, and prior verdicts are
@@ -197,8 +206,17 @@ def _model_family(model):
     return ASTRA.get(model.rsplit("/", 1)[-1].lower())
 
 
-def select_model(catalog, model_id=None):
-    """Consume a host-advertised catalog, never probe by submitting a prompt."""
+def _model_key(model):
+    """The (family, version) of a recognized model ID, or None."""
+    name = model.rsplit("/", 1)[-1].lower()
+    if name in ASTRA:
+        return ("astra", ASTRA[name])
+    if name in OPUS:
+        return ("opus", OPUS[name])
+    return None
+
+
+def _catalog_models(catalog):
     for field in ("host", "source", "observed_at"):
         _text(catalog.get(field), f"Catalog {field}")
     try:
@@ -212,7 +230,7 @@ def select_model(catalog, model_id=None):
     models = catalog.get("models")
     if not isinstance(models, list):
         raise NativeResearchError("Catalog models must be an array.")
-    candidates, identifiers = [], set()
+    identifiers = set()
     for model in models:
         if not isinstance(model, dict):
             raise NativeResearchError("Each advertised model must be an object.")
@@ -220,8 +238,15 @@ def select_model(catalog, model_id=None):
         if identifier in identifiers:
             raise NativeResearchError(f"Duplicate advertised model: {identifier}")
         identifiers.add(identifier)
-        family = _model_family(identifier)
-        if model.get("available") is False or family is None:
+    return models
+
+
+def _candidates(models, family, model_id):
+    candidates = []
+    for model in models:
+        identifier = model["id"]
+        key = _model_key(identifier)
+        if model.get("available") is False or key is None or key[0] != family:
             continue
         if model_id is not None and identifier != model_id:
             continue
@@ -244,8 +269,44 @@ def select_model(catalog, model_id=None):
         )
         if tier is None:
             raise NativeResearchError(f"No supported context tier for {identifier}.")
-        candidates.append((family, identifier, effort, tier))
+        candidates.append((key[1], identifier, effort, tier))
+    return candidates
+
+
+def select_model(catalog, model_id=None, *, profile="max", role="construction"):
+    """Consume a host-advertised catalog, never probe by submitting a prompt.
+
+    `max` runs Astra only. `ultra` adds Claude Opus as a second family: it takes
+    landscape and counterexample unless the request names a model, and any
+    request may name it.
+    """
+    if profile not in PROFILES:
+        raise NativeResearchError("Unknown native profile; use max or ultra.")
+    if role not in ROLES:
+        raise NativeResearchError("Unknown research role.")
+    models = _catalog_models(catalog)
+    named = _model_key(model_id) if model_id is not None else None
+    if profile == "max" and named is not None and named[0] != "astra":
+        raise NativeResearchError(
+            "The max profile runs Astra only; name an Astra model, or use --profile ultra for Opus."
+        )
+    family = (
+        "opus"
+        if profile == "ultra"
+        and (
+            (named is not None and named[0] == "opus")
+            or (model_id is None and role in SECOND_FAMILY_ROLES)
+        )
+        else "astra"
+    )
+    candidates = _candidates(models, family, model_id)
     if not candidates:
+        if family == "opus":
+            raise NativeResearchError(
+                "This host does not advertise an available Claude Opus 5.5 with ultra or max. "
+                "Name an Astra model with --model for this role, or use --profile max; "
+                "do not substitute another family or a lower effort."
+            )
         raise NativeResearchError(
             "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. "
             "Do not substitute Azure, another model family, or a lower effort."
@@ -254,11 +315,14 @@ def select_model(catalog, model_id=None):
     preferred = [item for item in candidates if item[0] == best]
     if len(preferred) != 1:
         raise NativeResearchError(
-            "Multiple preferred Astra IDs; select one exact catalog ID with --model."
+            f"Multiple preferred {'Opus' if family == 'opus' else 'Astra'} IDs; "
+            "select one exact catalog ID with --model."
         )
     _, identifier, effort, tier = preferred[0]
     return {
         "host": catalog["host"],
+        "profile": profile,
+        "family": family,
         "model": identifier,
         "reasoning_effort": effort,
         "context_tier": tier,
@@ -385,6 +449,78 @@ def _fence(text):
     return f"{fence}text\n{text}\n{fence}\n"
 
 
+def _wave_dir(native, wave_id):
+    try:
+        if str(uuid.UUID(wave_id)) != wave_id:
+            raise ValueError("Noncanonical UUID")
+    except (ValueError, AttributeError, TypeError) as error:
+        raise NativeResearchError("Use the exact lowercase wave UUID.") from error
+    return native / "waves" / wave_id
+
+
+def _load_wave(native, project, wave_id):
+    path = _wave_dir(native, wave_id) / "wave.json"
+    if not path.exists():
+        raise NativeResearchError(f"Unknown native wave: {wave_id}")
+    wave = _read_record(path)
+    if (
+        wave.get("format") != WAVE_FORMAT
+        or wave.get("project") != project
+        or wave.get("wave_id") != wave_id
+    ):
+        raise NativeResearchError(f"Native wave identity mismatch: {path}")
+    return wave
+
+
+def _frozen(native, wave_id):
+    path = _wave_dir(native, wave_id) / "frozen.json"
+    return _read_record(path) if path.exists() else None
+
+
+def _waves(native, project):
+    directory = native / "waves"
+    if not directory.exists():
+        return []
+    waves = [
+        _load_wave(native, project, path.name)
+        for path in directory.iterdir()
+        if path.is_dir()
+    ]
+    return sorted(waves, key=lambda wave: wave["created_at"])
+
+
+def _check_review_families(lanes):
+    """Two or more reviews of one candidate span two model families."""
+    reviews = {}
+    for row in lanes:
+        request = row["request"]
+        if request["role"] in REVIEW_ROLES:
+            reviews.setdefault(request.get("candidate_sha256"), []).append(
+                _model_key(request["selection"]["model"])[0]
+            )
+    for families in reviews.values():
+        if len(families) > 1 and len(set(families)) < 2:
+            raise NativeResearchError(
+                "Two or more reviews of one candidate need two model families "
+                "(Astra and Opus). Add a lane from the other family before freezing, "
+                "or close a review lane with record-failure --outcome not_started."
+            )
+
+
+def _wave_next(lanes, frozen):
+    if not lanes:
+        return "add lanes"
+    if not frozen:
+        return "freeze"
+    # A lane without an attached ID may already have a worker: check the host
+    # before starting one, and attach rather than start again.
+    if any(row["status"] == "prepared_or_launch_unknown" for row in lanes):
+        return "start or attach workers"
+    if any(row["status"] == "launched" for row in lanes):
+        return "complete"
+    return "assess"
+
+
 def prepare(
     *,
     root,
@@ -395,21 +531,40 @@ def prepare(
     role="construction",
     sources=(),
     model_id=None,
+    profile="max",
+    candidate_file=None,
+    wave_id=None,
     context_mode="continue",
     context_note=None,
     migration_note=None,
     input_revision=None,
     max_packet_bytes=None,
 ):
-    selection = select_model(catalog, model_id)
+    selection = select_model(catalog, model_id, profile=profile, role=role)
     _text(prompt, "Prompt")
     _text(action_id, "Action ID")
     if context_mode not in {"continue", "independent", "checkpoint"}:
         raise NativeResearchError("Unknown context mode.")
-    if context_mode != "continue" and (not sources or not context_note):
+    candidate = _absolute_path(candidate_file, strict=True) if candidate_file else None
+    paths = list(
+        dict.fromkeys(
+            [_absolute_path(source, strict=True) for source in sources]
+            + ([candidate] if candidate else [])
+        )
+    )
+    if context_mode != "continue" and (not paths or not context_note):
         raise NativeResearchError(
             "A fresh context needs complete source files and an explicit context note."
         )
+    if wave_id is not None:
+        if profile != "ultra":
+            raise NativeResearchError("Wave lanes run the ultra profile.")
+        if role in REVIEW_ROLES and (
+            candidate is None or context_mode != "independent"
+        ):
+            raise NativeResearchError(
+                "A review lane needs --candidate-file and --context-mode independent."
+            )
     if input_revision is not None and (
         type(input_revision) is not int or input_revision < 1
     ):
@@ -421,10 +576,12 @@ def prepare(
     ):
         raise NativeResearchError("The packet admission limit must be positive.")
     snapshots = []
-    for index, source in enumerate(sources, 1):
-        path = _absolute_path(source, strict=True)
+    candidate_sha = None
+    for index, path in enumerate(paths, 1):
         data = path.read_bytes()
         text = data.decode("utf-8")
+        if path == candidate:
+            candidate_sha = _digest(data)
         snapshots.append(
             (
                 {
@@ -449,7 +606,24 @@ def prepare(
                 "Preserve and reconcile old jobs; no opaque context is automatically imported."
             )
         pending = [row for row in records if row["status"] in PENDING]
-        if pending and (
+        if wave_id is not None:
+            wave = _load_wave(native, project, wave_id)
+            if (
+                wave["action_id"] != action_id
+                or wave["input_revision"] != input_revision
+            ):
+                raise NativeResearchError(
+                    "A lane must match its wave's action and graph revision."
+                )
+            if _frozen(native, wave_id):
+                raise NativeResearchError(
+                    "This wave is frozen; its lanes are fixed. Open a new wave."
+                )
+            if any(row["request"].get("wave_id") != wave_id for row in pending):
+                raise NativeResearchError(
+                    "A request outside this wave may still be running; reconcile it before adding lanes."
+                )
+        elif pending and (
             context_mode != "independent"
             or any(row["request"]["action_id"] == action_id for row in pending)
         ):
@@ -499,6 +673,9 @@ def prepare(
             "action_id": action_id,
             "input_revision": input_revision,
             "role": role,
+            "profile": profile,
+            **({"wave_id": wave_id} if wave_id is not None else {}),
+            "candidate_sha256": candidate_sha,
             "selection": selection,
             "catalog": catalog,
             "context_mode": context_mode,
@@ -545,7 +722,10 @@ def prepare(
         "packet_sha256": request["packet_sha256"],
         "packet_bytes": len(packet_bytes),
         "selection": selection,
-        "next": "Invoke one host-native worker, then attach its returned agent/session ID. Never auto-resubmit.",
+        **({"wave_id": wave_id} if wave_id is not None else {}),
+        "next": "Freeze the wave once every lane is prepared; then start one host-native worker per lane and attach each returned ID."
+        if wave_id is not None
+        else "Invoke one host-native worker, then attach its returned agent/session ID. Never auto-resubmit.",
     }
 
 
@@ -560,6 +740,13 @@ def attach(*, root, project, request_id, agent_id):
                     "This packet is already bound to another native agent."
                 )
             return row["launch"]
+        wave_id = row["request"].get("wave_id")
+        if wave_id is not None:
+            frozen = _frozen(folder.parent.parent, wave_id)
+            if not frozen or request_id not in frozen["lanes"]:
+                raise NativeResearchError(
+                    "Freeze this lane's wave with freeze-wave before starting its worker."
+                )
         if row["status"] not in PENDING:
             raise NativeResearchError("Cannot launch a terminal request again.")
         receipt = {
@@ -609,11 +796,11 @@ def complete(*, root, project, request_id, answer_file, handoff_file):
         selected_model = request["selection"]["model"]
         if observed_model is not None and (
             not isinstance(observed_model, str)
-            or _model_family(observed_model) != _model_family(selected_model)
+            or _model_key(observed_model) != _model_key(selected_model)
             or ("/" in observed_model and observed_model != selected_model)
         ):
             raise NativeResearchError(
-                "Observed model differs from the selected Astra provider/version."
+                "Observed model differs from the selected provider, family or version."
             )
         if (
             observed_effort is not None
@@ -699,19 +886,148 @@ def record_failure(*, root, project, request_id, outcome, reason, evidence_file)
     return receipt
 
 
+def wave_open(*, root, project, action_id, phase, input_revision=None, note=None):
+    _text(action_id, "Action ID")
+    if phase not in WAVE_PHASES:
+        raise NativeResearchError("Unknown wave phase.")
+    if input_revision is not None and (
+        type(input_revision) is not int or input_revision < 1
+    ):
+        raise NativeResearchError(
+            "The input graph revision must be positive or unknown."
+        )
+    native = _project_dir(root, project) / "native"
+    with _lock(native):
+        if any(row["status"] in PENDING for row in _requests(native, project)):
+            raise NativeResearchError(
+                "A native request or wave lane may still be running; reconcile it before opening a wave."
+            )
+        wave_id = str(uuid.uuid4())
+        wave = {
+            "format": WAVE_FORMAT,
+            "project": project,
+            "wave_id": wave_id,
+            "created_at": _now(),
+            "action_id": action_id,
+            "input_revision": input_revision,
+            # Waves are `ultra`'s alone: `max` runs one worker at a time.
+            "profile": "ultra",
+            "phase": phase,
+            "note": note,
+        }
+        directory = _wave_dir(native, wave_id)
+        directory.mkdir(parents=True)
+        _write_record(directory / "wave.json", wave)
+    return {**wave, "status": "open", "inference_started_by_recorder": False}
+
+
+def freeze_wave(*, root, project, wave_id, max_calls):
+    """Fix a wave's lanes and check them; the host then starts their workers."""
+    if type(max_calls) is not int or max_calls < 1:
+        raise NativeResearchError(
+            "State the action's call ceiling with --max-calls; it counts every native worker for this action."
+        )
+    native = _project_dir(root, project) / "native"
+    with _lock(native):
+        wave = _load_wave(native, project, wave_id)
+        records = _requests(native, project)
+        lanes = [row for row in records if row["request"].get("wave_id") == wave_id]
+        frozen = _frozen(native, wave_id)
+        if frozen:
+            # Repeating the call shows the same list; it never adds lanes.
+            ready = [
+                row for row in lanes if row["request"]["request_id"] in frozen["lanes"]
+            ]
+        else:
+            ready = [
+                row for row in lanes if row["status"] == "prepared_or_launch_unknown"
+            ]
+            if not ready:
+                raise NativeResearchError("The wave has no prepared lanes.")
+            used = sum(
+                1
+                for row in records
+                if row["request"]["action_id"] == wave["action_id"]
+                and row["request"].get("wave_id") != wave_id
+                and row["status"] != "not_started"
+            )
+            if used + len(ready) > max_calls:
+                raise NativeResearchError(
+                    f"This would be call {used + len(ready)} for action {wave['action_id']}, over --max-calls {max_calls}."
+                )
+            _check_review_families(ready)
+            frozen = {
+                "wave_id": wave_id,
+                "at": _now(),
+                "action_id": wave["action_id"],
+                "max_calls": max_calls,
+                "calls_before": used,
+                "lanes": [row["request"]["request_id"] for row in ready],
+            }
+            _write_record(_wave_dir(native, wave_id) / "frozen.json", frozen)
+    return {
+        "wave_id": wave_id,
+        "phase": wave["phase"],
+        "frozen_at": frozen["at"],
+        "lanes": [
+            {
+                "request_id": row["request"]["request_id"],
+                "role": row["request"]["role"],
+                "family": row["request"]["selection"]["family"],
+                "model": row["request"]["selection"]["model"],
+                "reasoning_effort": row["request"]["selection"]["reasoning_effort"],
+                "context_tier": row["request"]["selection"]["context_tier"],
+                "packet": str(row["folder"] / "packet.md"),
+                "packet_sha256": row["request"]["packet_sha256"],
+                "status": row["status"],
+            }
+            for row in ready
+        ],
+        "inference_started_by_recorder": False,
+        "next": "Start one host worker per lane, all at once, with exactly these settings; attach each returned ID, then complete or record-failure each lane.",
+    }
+
+
 def status(*, root, project):
     project_dir = _project_dir(root, project)
-    rows = _requests(project_dir / "native", project)
+    native = project_dir / "native"
+    rows = _requests(native, project)
+    waves = []
+    for wave in _waves(native, project):
+        lanes = [
+            row for row in rows if row["request"].get("wave_id") == wave["wave_id"]
+        ]
+        frozen = _frozen(native, wave["wave_id"])
+        waves.append(
+            {
+                "wave_id": wave["wave_id"],
+                "action_id": wave["action_id"],
+                "phase": wave["phase"],
+                "input_revision": wave["input_revision"],
+                "frozen": frozen is not None,
+                "lanes": [
+                    {
+                        "request_id": row["request"]["request_id"],
+                        "role": row["request"]["role"],
+                        "family": row["request"]["selection"].get("family", "astra"),
+                        "model": row["request"]["selection"]["model"],
+                        "status": row["status"],
+                    }
+                    for row in lanes
+                ],
+                "next": _wave_next(lanes, frozen),
+            }
+        )
     return {
         "project": project,
         **_legacy_records(project_dir),
-        "native_writer_lock_present": (
-            project_dir / "native" / ".deep-think.lock"
-        ).exists(),
+        "native_writer_lock_present": (native / ".deep-think.lock").exists(),
         "requests": [
             {
                 "request_id": row["request"]["request_id"],
                 "action_id": row["request"]["action_id"],
+                "profile": row["request"].get("profile", "max"),
+                "wave_id": row["request"].get("wave_id"),
                 "status": row["status"],
                 "selection": row["request"]["selection"],
                 "agent_id": row["launch"]["agent_id"] if row["launch"] else None,
@@ -719,17 +1035,19 @@ def status(*, root, project):
             }
             for row in rows
         ],
+        "waves": waves,
         "note": "Local records only; status does not establish native worker liveness or cancel work.",
     }
 
 
 def _parser():
     parser = argparse.ArgumentParser(
-        description="Prepare and reconcile host-native Astra research. This recorder never calls a model."
+        description="Prepare and reconcile host-native research: Astra, plus Claude Opus in the ultra profile. This recorder never calls a model.",
+        epilog="Other entry points: `setup` records this machine's default backend; `m365 ...` and `azure ...` select the other backends.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     select = commands.add_parser(
-        "select", help="Select Astra and effort from an actual host catalog."
+        "select", help="Select a model and effort from an actual host catalog."
     )
     select.add_argument("--catalog", type=Path, required=True)
     select.add_argument("--model")
@@ -740,22 +1058,21 @@ def _parser():
     prepare_parser.add_argument("--model")
     prepare_parser.add_argument("--action-id", required=True)
     prepare_parser.add_argument("--input-revision", type=int)
-    prepare_parser.add_argument(
-        "--role",
-        choices=(
-            "landscape",
-            "construction",
-            "audit",
-            "counterexample",
-            "repair",
-            "synthesis",
-        ),
-        default="construction",
-    )
+    for command in (select, prepare_parser):
+        command.add_argument("--profile", choices=PROFILES, default="max")
+        command.add_argument("--role", choices=ROLES, default="construction")
     prompt = prepare_parser.add_mutually_exclusive_group(required=True)
     prompt.add_argument("--prompt")
     prompt.add_argument("--prompt-file", type=Path)
     prepare_parser.add_argument("--source", type=Path, action="append", default=[])
+    prepare_parser.add_argument(
+        "--candidate-file",
+        type=Path,
+        help="The frozen candidate a review checks; also frozen as a source.",
+    )
+    prepare_parser.add_argument(
+        "--wave", dest="wave_id", help="Add this lane to an open ultra wave."
+    )
     prepare_parser.add_argument(
         "--context-mode",
         choices=("continue", "independent", "checkpoint"),
@@ -764,6 +1081,20 @@ def _parser():
     prepare_parser.add_argument("--context-note")
     prepare_parser.add_argument("--migration-note")
     prepare_parser.add_argument("--max-packet-bytes", type=int)
+    opened = commands.add_parser(
+        "wave-open",
+        help="Open an ultra wave: parallel lanes for one action and phase.",
+    )
+    opened.add_argument("--action-id", required=True)
+    opened.add_argument("--phase", choices=WAVE_PHASES, required=True)
+    opened.add_argument("--input-revision", type=int)
+    opened.add_argument("--note")
+    frozen = commands.add_parser(
+        "freeze-wave",
+        help="Fix a wave's lanes under a call ceiling and list their workers; no inference.",
+    )
+    frozen.add_argument("--wave", dest="wave_id", required=True)
+    frozen.add_argument("--max-calls", type=int, required=True)
     status_parser = commands.add_parser(
         "status", help="Inspect local receipts without inference or resume."
     )
@@ -789,6 +1120,8 @@ def _parser():
     failure_parser.add_argument("--evidence-file", type=Path, required=True)
     for command in (
         prepare_parser,
+        opened,
+        frozen,
         status_parser,
         attach_parser,
         complete_parser,
@@ -829,6 +1162,8 @@ def main(argv=None, *, stdout=None, stderr=None):
         operation = {
             "select": select_model,
             "prepare": prepare,
+            "wave-open": wave_open,
+            "freeze-wave": freeze_wave,
             "status": status,
             "attach": attach,
             "complete": complete,

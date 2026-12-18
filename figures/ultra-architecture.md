@@ -49,4 +49,4 @@ flowchart TB
     linkStyle default stroke:#526073,stroke-width:2px
 ```
 
-Protocol: [ultra waves](../references/m365-backend.md#ultra-waves).
+Protocol: [ultra waves](../references/ultra-waves.md); M365 commands: [M365 waves](../references/m365-backend.md#ultra-waves).

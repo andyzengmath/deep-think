@@ -127,16 +127,9 @@ together.
 A wave is one phase of one action, run as parallel lanes. Each lane is an
 ordinary frozen request, with its own packet, intent, bound receipt, and
 assessment; only dispatch is shared. Waves always run `ultra`; `max` sends one
-request at a time. Typical phases:
-
-| Phase | Lanes | Purpose |
-| --- | --- | --- |
-| `frame` | 1 Astra | Restate the exact problem, quantifiers, and success test. Misreading the problem is a leading failure. |
-| `draft` | 3–4 | Independent attempts on the same packet: Astra 6.3 with different strategies, a second family (`--model claude-fable`, or `--model opus-5.5` where Fable isn't offered), and a counterexample lane. |
-| `screen` | 2 per candidate | Fresh reviews from two model families (Astra plus Fable or Opus). |
-| `repair` | 1–2 | The best candidates, against named obligations. |
-| `audit` | 3 | Fresh final audits across both families. |
-| `synthesis` | 1 Astra | Exposition and citations for the surviving candidate. |
+request at a time. The phases, lane counts, and stop rules are shared with
+native ultra: see [the wave protocol](ultra-waves.md). This section covers
+what M365 adds.
 
 Astra lanes use the newest Astra at `max` on either route; when both routes
 offer the same version, the agent runtime wins. The second family is Fable
@@ -205,19 +198,6 @@ assessed before the next wave opens. `status` lists each wave's lanes, their
 model families, and the advised next step: launch, collect, assess, or the
 phase to run next. A wave whose lanes all failed or were assessed
 `inconclusive` runs its phase again.
-
-**Independence and stopping.** Draft lanes never see each other's results.
-Votes and agreement between lanes don't establish a proof; reviews do. A
-stateful repair critic should be replaced by a fresh one every three rounds.
-
-Stop when:
-- three fresh audits pass with every scope covered;
-- a counterexample is confirmed by computation or two independent reviews;
-- the call ceiling is reached, which leaves the action unresolved;
-- one obligation needs a second repair, which calls for a replan.
-
-A clean wave yields an audited candidate. Accepting the theorem remains the
-coordinator's and the proof graph's decision.
 
 ## Freeze, authorize, collect
 

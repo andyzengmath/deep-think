@@ -5414,6 +5414,10 @@ def cli(argv=None):
         from m365_research import main as m365_main
 
         return m365_main(args[1:])
+    if args and args[0] == "setup":
+        from machine_setup import main as setup_main
+
+        return setup_main(args[1:])
     from native_research import main as native_main
 
     return native_main(args)

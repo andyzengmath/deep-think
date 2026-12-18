@@ -8,6 +8,31 @@ authenticate to Azure, change account settings, or start a separate CLI.
 Run scripts from the installed skill directory and use an absolute transcript
 root. `deep_think.py --help` describes the local recorder.
 
+## Machine setup
+
+`deep_think.py setup` records which backend and profile this machine uses
+when neither the user nor the repository's instructions name one. Without
+setup, the default is native `max`.
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" setup --show
+
+python "<skill-dir>\scripts\deep_think.py" setup --backend native `
+  --profile ultra --catalog "host-catalog.json"
+```
+
+Setup first checks what the choice would run now: for native, the catalog
+must offer Astra and, for `ultra`, Claude Opus 5.5; for `m365`, it runs
+`diagnose`, which reads metadata and makes no model call, and finds the Astra
+route and a second family. A failed check writes nothing. With `--backend
+m365`, a `--catalog` also records native as the checked alternative.
+
+The file is `~/.config/deep-think/config.json`, or the path in
+`DEEP_THINK_CONFIG` or `--config`. It holds the default backend and profile,
+the models each check found, and when; running setup again replaces it. The
+recorder never reads it: the agent reads it with `setup --show` and passes
+explicit flags. A default authorizes no spending and no sending of sources.
+
 ## Capability selection
 
 Write a local JSON observation of the current host's actual tool/schema or
@@ -15,13 +40,19 @@ documented model catalog:
 
 ```json
 {
-  "host": "code",
+  "host": "copilot-cli",
   "source": "Current native task tool model and reasoning schema",
-  "observed_at": "2026-11-29T16:00:00Z",
+  "observed_at": "2026-12-18T16:00:00Z",
   "models": [
     {
-      "id": "undocked-byok/gpt-6-astra",
-      "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
+      "id": "gpt-6.3-astra",
+      "reasoning_efforts": ["xhigh", "max"],
+      "context_tiers": ["default", "long_context"],
+      "available": true
+    },
+    {
+      "id": "claude-opus-5.5",
+      "reasoning_efforts": ["xhigh", "max"],
       "context_tiers": ["default", "long_context"],
       "available": true
     }
@@ -33,9 +64,10 @@ This is a dated example, not universal availability. Use the actual observation
 time and exact IDs on each host. Preserve policy-disabled entries as
 `available: false`. Never infer `ultra` from `max`, or Astro/Astra names from a
 display label. The selector recognizes the exact Astra model suffixes
-`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-62-astra`, and `gpt-6-astra`, with
-optional advertised provider prefixes. Unknown aliases need qualification,
-not guessed launches.
+`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-62-astra`, and `gpt-6-astra`, and the
+Claude Opus suffixes `claude-opus-5.5` and `opus-5.5`, with optional
+advertised provider prefixes. Unknown aliases need qualification, not
+guessed launches.
 
 Selection is model-first (6.3, then 6.2, then 6), then effort (`ultra`
 before `max`), then advertised long context. If neither effort is supported,
@@ -45,6 +77,13 @@ or `max`. When multiple providers advertise
 the preferred version, use `--model` with the exact authorized catalog ID.
 No maximum output-token value or Azure `pro` setting is invented.
 
+`--profile max` (the default) selects Astra for every role. `--profile ultra`
+selects Claude Opus 5.5 for landscape and counterexample unless `--model`
+names a model, and Astra otherwise; `--model` may name either family. Opus
+follows the same effort and context rules. Where no Opus is offered at
+`ultra` or `max`, those roles fail instead of using Astra or another model.
+`max` refuses a named Opus. The receipt records the profile and family.
+
 The catalog is supplied evidence. The recorder cannot query every host or
 establish that a stale catalog remains available. The host must enforce the
 selection when invoking the worker and report any refusal or downgrade.
@@ -53,13 +92,23 @@ selection when invoking the worker and report any refusal or downgrade.
 
 | Command | Effect |
 | --- | --- |
+| `setup [--show]` | Show or record this machine's default backend and profile; no inference. |
 | `select --catalog FILE` | Choose advertised settings; no research or inference. |
 | `prepare ...` | Freeze complete source and visible-history packet; no inference. |
+| `wave-open ...` | Open an `ultra` wave of parallel lanes for one action and phase. |
+| `prepare --wave ID ...` | Add a lane; review lanes need `--candidate-file` and independent context. |
+| `freeze-wave --wave ID --max-calls N` | Fix and check the lanes; list each lane's worker settings. No inference. |
 | Native host delegation | The only mathematical execution step. Bind one request UUID to one invocation. |
-| `attach --request UUID --agent-id ID ...` | Record the actual returned native ID. |
-| `status --project SLUG --root ROOT` | Check local identities/checksums; does not infer remote liveness. |
+| `attach --request UUID --agent-id ID ...` | Record the actual returned native ID. A wave lane must be frozen first. |
+| `status --project SLUG --root ROOT` | Check local identities/checksums and waves; does not infer remote liveness. |
 | `complete ...` | Preserve delivered answer and its bound handoff; not mathematical acceptance. |
 | `record-failure ...` | Preserve an evidenced terminal disposition; does not cancel a worker. |
+
+`freeze-wave` counts this action's earlier native requests, except those
+closed as `not_started`, plus the wave's lanes against `--max-calls`. Wave
+records live at `<project>\native\waves\<uuid>\` (`wave.json`, then
+`frozen.json` with the lanes and ceiling). Repeating `freeze-wave` shows the
+same lanes and never adds one.
 
 Every project operation needs `--project` and should use the original absolute
 `--root`. An omitted root uses `DEEP_THINK_TRANSCRIPTS_ROOT` or the current
@@ -121,7 +170,8 @@ Use `read_complete: true` and `context_loss: false` only when supported by
 the worker's report and any available host events. If completeness is unknown,
 do not complete the request. Record observations independently of requested
 settings; null is correct when the host does not expose them. An observed
-different provider/version or nonrequested effort is rejected. Accepted usage
+different family, provider, or version, or a nonrequested effort, is
+rejected. Accepted usage
 keys are `input_tokens`, `output_tokens`, `reasoning_tokens`, and `native_turns`;
 each measurement is a nonnegative integer or null.
 
@@ -133,7 +183,8 @@ model self-identification for host metadata.
 ## Explicit M365 backend
 
 M365 mode needs the already installed, authenticated `m365-copilot-api` CLI
-and Node. It does not replace the native default or change accounts. All
+and Node. It is never an automatic fallback and doesn't change accounts;
+setup can make it a machine's default. All
 commands start with `deep_think.py m365`; see
 [the complete lifecycle and report formats](references/m365-backend.md).
 
