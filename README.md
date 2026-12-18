@@ -69,7 +69,7 @@ typefaces from Google Fonts.
 
 | Mode | Use it when | Models |
 | --- | --- | --- |
-| [Native max](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort, one worker at a time. |
+| [Native max](#native-max) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort, one worker at a time. |
 | [Native ultra](#native-ultra) | Your host also offers Claude Opus 5.5, and you want the most compute without M365. | Parallel waves of your host's own workers: GPT-6.3 Astra plus Claude Opus 5.5, long context, cross-checked by fresh reviews. |
 | [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves: GPT-6.3 Astra plus a second family (Fable, or Opus 5.5 where Fable isn't offered) at `max`, cross-checked by fresh reviews. |
 | [M365 max](#m365-max) | You want one model and one call at a time, and you've authorized M365. | Astra at `max` for every role. |
@@ -174,13 +174,24 @@ Each diagram shows how one research action is scoped, run, and recovered.
 Select a diagram for the full-size view. The coordinator decides what to
 do next; a delivered answer doesn't start another call or accept a proof.
 
-### Native
+### Native max
 
-[![Native: freeze a complete packet locally, run one host-native Astra worker, and read the answer tied to its actual agent ID. Check a complete result or reconcile the original run.](figures/native-architecture.svg)](figures/native-architecture.svg)
+[![Native max: freeze a complete packet locally, run one host-native Astra worker, and read the answer tied to its actual agent ID. Check a complete result or reconcile the original run.](figures/native-architecture.svg)](figures/native-architecture.svg)
 
 The host runs the worker; the Python recorder doesn't call a model.
 Independent audits start a fresh worker.
 [Native walkthrough](SKILL.md#execute-one-native-turn) · [Detailed flow](figures/native-architecture.md)
+
+### Native ultra
+
+[![Native ultra: prepare one frozen packet per lane, with Astra strategies, an Opus alternative, and an Opus counterexample search. Freeze the wave under a call ceiling with reviews from both families, then start every lane at once as its own host worker and bind each agent ID. Assess every lane, and reconcile an unknown lane rather than start it twice.](figures/native-ultra-architecture.svg)](figures/native-ultra-architecture.svg)
+
+The same waves as M365 ultra, run by your host's own workers: GPT-6.3 Astra
+plus Claude Opus 5.5, each at its highest effort with long context.
+`freeze-wave` checks and fixes the lanes without a model call; your agent
+then starts them all at once and binds each ID. Your host's model quota
+applies.
+[Native waves](SKILL.md#native-ultra-waves) · [Wave protocol](references/ultra-waves.md) · [Detailed flow](figures/native-ultra-architecture.md)
 
 ### M365 ultra
 
@@ -190,15 +201,6 @@ Each wave sends its lanes together under one authorization and a call
 ceiling, and every lane is still its own frozen request. Lanes never see
 each other's drafts, and agreement between lanes is not proof.
 [Wave protocol](references/ultra-waves.md) · [M365 waves](references/m365-backend.md#ultra-waves) · [Detailed flow](figures/ultra-architecture.md)
-
-### Native ultra
-
-Native ultra runs the same waves with your host's own workers: GPT-6.3 Astra
-plus Claude Opus 5.5, each at its highest effort with long context.
-`freeze-wave` fixes and checks the lanes under a call ceiling; your agent
-then starts one worker per lane at once and binds each returned ID, as in a
-native run. Your host's model quota applies.
-[Native waves](SKILL.md#native-ultra-waves) · [Wave protocol](references/ultra-waves.md)
 
 ### M365 max
 

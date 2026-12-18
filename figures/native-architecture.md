@@ -1,13 +1,15 @@
-# Native architecture
+# Native max architecture
 
-The host runs one capability-checked Astra worker; the Python recorder only
-prepares and reconciles artifacts. An independent audit needs a new worker
-with complete candidate/premise bodies, not another turn with the constructor.
-The return arrow is a coordinator decision, not an automatic model loop.
+Native `max`, the portable default, runs one capability-checked Astra worker
+at a time; the Python recorder only prepares and reconciles artifacts. An
+independent audit needs a new worker with complete candidate/premise bodies,
+not another turn with the constructor. The return arrow is a coordinator
+decision, not an automatic model loop. For parallel lanes with Claude Opus as
+a second family, see [native ultra](native-ultra-architecture.md).
 
 ```mermaid
 ---
-title: Native - the host executes, the recorder preserves
+title: Native max - the host executes, the recorder preserves
 config:
   theme: base
   fontFamily: Arial, sans-serif
