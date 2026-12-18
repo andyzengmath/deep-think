@@ -1,9 +1,12 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -196,6 +199,73 @@ class Client:
         ]
 
 
+WAVE_CATALOG = catalog(chat=[FABLE_MAX_CHAT, ASTRA_63_CHAT])
+
+
+class LaneClient(Client):
+    """Answers each Chat lane for its own request, and records how many ran at once."""
+
+    def __init__(
+        self, prepared=(), *, throttle_first=0, throttle_code="m365_throttled", hold=0.3
+    ):
+        super().__init__()
+        self.catalog = WAVE_CATALOG
+        self.prepared = {lane["request_id"]: lane for lane in prepared}
+        self.throttle_first = throttle_first
+        self.throttle_code = throttle_code
+        self.hold = hold
+        self.lock = threading.Lock()
+        self.active = self.peak = self.generated = 0
+
+    def call(self, args, *, input_data=None):
+        if args[0] != "generate":
+            return super().call(args, input_data=input_data)
+        self.calls.append((list(args), input_data))
+        with self.lock:
+            self.generated += 1
+            throttled = self.generated <= self.throttle_first
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        try:
+            time.sleep(self.hold)
+            if throttled:
+                error = {
+                    "kind": "api",
+                    "status": 429,
+                    "code": self.throttle_code,
+                    "retry_after": 60,
+                }
+                return subprocess.CompletedProcess(
+                    args, 1, b"", json.dumps(error).encode("utf-8")
+                )
+            request_id = re.search(
+                r"request_id=([0-9a-f-]{36})", input_data.decode("utf-8")
+            ).group(1)
+            lane = self.prepared[request_id]
+            report = {
+                "request_id": request_id,
+                "packet_sha256": lane["packet_sha256"],
+                "read_complete": True,
+                "context_loss": False,
+                "source_ids": lane["source_ids"],
+            }
+            value = {
+                "backend": "chat",
+                "model": args[args.index("-m") + 1],
+                "text": "# Lane result\n\n## Delivery report\n```json\n"
+                + json.dumps(report)
+                + "\n```\n",
+                "finish_reason": "stop",
+                "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+            }
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps(value).encode("utf-8"), b""
+            )
+        finally:
+            with self.lock:
+                self.active -= 1
+
+
 class M365Tests(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(m365, "The opt-in M365 backend is not implemented.")
@@ -222,7 +292,7 @@ class M365Tests(unittest.TestCase):
             "prompt": "Execute one bounded role.",
             "action_id": "root-bridge",
             "role": "construction",
-            "profile": "ensemble-ultra",
+            "profile": "ultra",
             "sources": [self.source],
         }
         values.update(changes)
@@ -272,13 +342,13 @@ class M365Tests(unittest.TestCase):
         }
 
     def test_profiles_select_actual_routes_without_inventing_fable_effort(self):
-        fable = m365.select_model(catalog(), profile="ensemble-ultra", role="landscape")
+        fable = m365.select_model(catalog(), profile="ultra", role="landscape")
         self.assertEqual(
             (fable["backend"], fable["model"], fable["reasoning_effort"]),
             ("chat", "claude-fable", None),
         )
         self.assertEqual(fable["effort_control"], "unexposed")
-        strict = m365.select_model(catalog(), profile="max-strict", role="landscape")
+        strict = m365.select_model(catalog(), profile="max", role="landscape")
         self.assertEqual(
             (strict["backend"], strict["model"], strict["reasoning_effort"]),
             ("cowork", "gpt-6.2-astra", "max"),
@@ -291,9 +361,7 @@ class M365Tests(unittest.TestCase):
             ]
         )
         self.assertEqual(
-            m365.select_model(future, profile="ensemble-ultra", role="counterexample")[
-                "model"
-            ],
+            m365.select_model(future, profile="ultra", role="counterexample")["model"],
             "fable-5.2",
         )
 
@@ -303,9 +371,9 @@ class M365Tests(unittest.TestCase):
             {"id": "gpt-6.3-astra", "efforts": ["xhigh", "max"]},
         ]
         for profile, role in (
-            ("max-strict", "landscape"),
-            ("ensemble-ultra", "construction"),
-            ("ensemble-ultra", "audit"),
+            ("max", "landscape"),
+            ("ultra", "construction"),
+            ("ultra", "audit"),
         ):
             with self.subTest(profile=profile, role=role):
                 self.assertEqual(
@@ -316,9 +384,7 @@ class M365Tests(unittest.TestCase):
                 )
         runtime[1]["available"] = False
         self.assertEqual(
-            m365.select_model(catalog(runtime), profile="max-strict", role="audit")[
-                "model"
-            ],
+            m365.select_model(catalog(runtime), profile="max", role="audit")["model"],
             "gpt-6.2-astra",
         )
 
@@ -326,7 +392,7 @@ class M365Tests(unittest.TestCase):
         runtime = [{"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]}]
         chat = [FABLE_CHAT, ASTRA_63_CHAT]
         selected = m365.select_model(
-            catalog(runtime, chat), profile="max-strict", role="audit"
+            catalog(runtime, chat), profile="max", role="audit"
         )
         self.assertEqual(
             (
@@ -349,7 +415,7 @@ class M365Tests(unittest.TestCase):
                 self.assertEqual(
                     m365.select_model(
                         catalog(runtime, [FABLE_CHAT, hidden]),
-                        profile="max-strict",
+                        profile="max",
                         role="audit",
                     )["model"],
                     "gpt-6.2-astra",
@@ -359,18 +425,18 @@ class M365Tests(unittest.TestCase):
                 self.assertEqual(
                     m365.select_model(
                         catalog(runtime, chat, chat_live=chat_live),
-                        profile="max-strict",
+                        profile="max",
                         role="audit",
                     )["model"],
                     "gpt-6.2-astra",
                 )
         both = catalog(runtime + [{"id": "gpt-6.3-astra", "efforts": ["max"]}], chat)
         self.assertEqual(
-            m365.select_model(both, profile="ensemble-ultra", role="repair")["backend"],
+            m365.select_model(both, profile="ultra", role="repair")["backend"],
             "cowork",
         )
         advisory = m365.select_model(
-            catalog(runtime, chat), profile="ensemble-ultra", role="landscape"
+            catalog(runtime, chat), profile="ultra", role="landscape"
         )
         self.assertEqual(
             (advisory["model"], advisory["reasoning_effort"]), ("claude-fable", None)
@@ -378,9 +444,7 @@ class M365Tests(unittest.TestCase):
 
     def test_fable_chat_requests_max_only_when_the_live_selector_offers_it(self):
         fable_max = catalog(chat=[FABLE_MAX_CHAT])
-        offered = m365.select_model(
-            fable_max, profile="ensemble-ultra", role="counterexample"
-        )
+        offered = m365.select_model(fable_max, profile="ultra", role="counterexample")
         self.assertEqual(
             (
                 offered["backend"],
@@ -394,7 +458,7 @@ class M365Tests(unittest.TestCase):
             with self.subTest(chat_live=chat_live):
                 unverified = m365.select_model(
                     catalog(chat=[FABLE_MAX_CHAT], chat_live=chat_live),
-                    profile="ensemble-ultra",
+                    profile="ultra",
                     role="counterexample",
                 )
                 # No effort is requested, and the catalog's control is kept as it says.
@@ -408,7 +472,7 @@ class M365Tests(unittest.TestCase):
             "offered": True,
         }
         default_level = m365.select_model(
-            catalog(chat=[below_max]), profile="ensemble-ultra", role="counterexample"
+            catalog(chat=[below_max]), profile="ultra", role="counterexample"
         )
         self.assertEqual(
             (default_level["reasoning_effort"], default_level["effort_control"]),
@@ -427,13 +491,11 @@ class M365Tests(unittest.TestCase):
     def test_fable_chat_refuses_where_the_live_selector_does_not_offer_fable(self):
         absent = {**FABLE_CHAT, "effort_control": "not_offered", "offered": False}
         with self.assertRaisesRegex(m365.M365ResearchError, "doesn't offer Fable"):
-            m365.select_model(
-                catalog(chat=[absent]), profile="ensemble-ultra", role="landscape"
-            )
+            m365.select_model(catalog(chat=[absent]), profile="ultra", role="landscape")
         # Without a live selector nothing says so, and the route stays as it was.
         unverified = m365.select_model(
             catalog(chat=[absent], chat_live=False),
-            profile="ensemble-ultra",
+            profile="ultra",
             role="landscape",
         )
         self.assertEqual(
@@ -446,7 +508,7 @@ class M365Tests(unittest.TestCase):
         ]
         self.assertEqual(
             m365.select_model(
-                catalog(runtime, [absent]), profile="ensemble-ultra", role="landscape"
+                catalog(runtime, [absent]), profile="ultra", role="landscape"
             )["model"],
             "fable-5.2",
         )
@@ -474,9 +536,9 @@ class M365Tests(unittest.TestCase):
         unread = {**ASTRA_63_CHAT, "efforts": [], "effort_control": "unverified"}
         unreadable = catalog(runtime, [FABLE_CHAT, unread], chat_live=False)
         with self.assertRaisesRegex(m365.M365ResearchError, "couldn't be read"):
-            m365.select_model(unreadable, profile="max-strict", role="audit")
+            m365.select_model(unreadable, profile="max", role="audit")
         pinned = m365.select_model(
-            unreadable, profile="max-strict", role="audit", model_id="gpt-6.2-astra"
+            unreadable, profile="max", role="audit", model_id="gpt-6.2-astra"
         )
         self.assertEqual(
             (pinned["backend"], pinned["model"]), ("cowork", "gpt-6.2-astra")
@@ -489,7 +551,7 @@ class M365Tests(unittest.TestCase):
             {**catalog(), "runtime": {"live": False, "models": []}},
         ):
             with self.subTest(value=value), self.assertRaises(m365.M365ResearchError):
-                m365.select_model(value, profile="max-strict", role="audit")
+                m365.select_model(value, profile="max", role="audit")
 
     def test_preparation_freezes_complete_bytes_and_leaves_native_records_untouched(
         self,
@@ -625,7 +687,7 @@ class M365Tests(unittest.TestCase):
 
     def test_chat_astra_round_trip_requests_max_without_claiming_it_was_observed(self):
         astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
-        first = self.prepare(catalog=astra_chat, profile="max-strict")
+        first = self.prepare(catalog=astra_chat, profile="max")
         client = Client(first)
         client.catalog = astra_chat
         result, client = self.deliver(first, client)
@@ -643,9 +705,7 @@ class M365Tests(unittest.TestCase):
         for code in ("strict_selection_failed", "effort_control_unavailable"):
             with self.subTest(code=code):
                 project = "refused-" + code.split("_")[0]
-                first = self.prepare(
-                    catalog=astra_chat, profile="max-strict", project=project
-                )
+                first = self.prepare(catalog=astra_chat, profile="max", project=project)
                 refusal = {"code": code, "exit_code": 2}
                 client = Client(first, launch_error=(2, refusal))
                 client.catalog = astra_chat
@@ -663,7 +723,7 @@ class M365Tests(unittest.TestCase):
     def test_a_server_error_with_a_refusal_code_stays_unknown(self):
         # The CLI exits 2 for an HTTP 400 too, after the packet went out; its error has a status.
         astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
-        first = self.prepare(catalog=astra_chat, profile="max-strict")
+        first = self.prepare(catalog=astra_chat, profile="max")
         refusal = {"code": "strict_selection_failed", "exit_code": 2, "status": 400}
         client = Client(first, launch_error=(2, refusal))
         client.catalog = astra_chat
@@ -694,7 +754,7 @@ class M365Tests(unittest.TestCase):
 
     def launch_chat(self, project):
         astra_chat = catalog(chat=[FABLE_CHAT, ASTRA_63_CHAT])
-        first = self.prepare(catalog=astra_chat, profile="max-strict", project=project)
+        first = self.prepare(catalog=astra_chat, profile="max", project=project)
         client = Client(first)
         client.catalog = astra_chat
 
@@ -826,13 +886,11 @@ class M365Tests(unittest.TestCase):
         with self.assertRaisesRegex(
             m365.M365ResearchError, "reads 200 in one Chat turn"
         ):
-            self.prepare(
-                catalog=catalog(chat=[FABLE_CHAT, short]), profile="max-strict"
-            )
+            self.prepare(catalog=catalog(chat=[FABLE_CHAT, short]), profile="max")
         roomy = catalog(
             chat=[FABLE_CHAT, {**ASTRA_63_CHAT, "one_turn_chars": 2_600_000}]
         )
-        first = self.prepare(catalog=roomy, profile="max-strict")
+        first = self.prepare(catalog=roomy, profile="max")
         client = Client(first)
         client.catalog = catalog(chat=[FABLE_CHAT, short])
         with self.assertRaisesRegex(m365.M365ResearchError, "one Chat turn"):
@@ -1342,6 +1400,383 @@ class M365Tests(unittest.TestCase):
                 client=client,
             )
         self.assertFalse((Path(first["request_dir"]) / "cleanup.json").exists())
+
+
+class M365WaveTests(unittest.TestCase):
+    def setUp(self):
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in m365.CHAT_ROUTING_ENV:
+            os.environ.pop(name, None)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.project = "m365-test"
+        self.source = self.root / "proof.txt"
+        self.source.write_bytes(b"Complete source.\n")
+
+    def open_wave(self, phase):
+        return m365.wave_open(
+            root=self.root, project=self.project, action_id="root-bridge", phase=phase
+        )
+
+    def lane(self, wave, **changes):
+        values = {
+            "root": self.root,
+            "project": self.project,
+            "catalog": WAVE_CATALOG,
+            "prompt": "Execute one bounded lane.",
+            "action_id": "root-bridge",
+            "role": "construction",
+            "profile": "ultra",
+            "sources": [self.source],
+            "wave_id": wave["wave_id"],
+        }
+        values.update(changes)
+        return m365.prepare(**values)
+
+    def launch(self, wave, client, **changes):
+        values = {
+            "root": self.root,
+            "project": self.project,
+            "wave_id": wave["wave_id"],
+            "authorized": True,
+            "max_calls": 3,
+            "max_concurrent": 3,
+            "stagger_seconds": 0,
+            "client": client,
+        }
+        values.update(changes)
+        return m365.launch_wave(**values)
+
+    def test_lanes_run_concurrently_and_each_answer_binds_its_own_request(self):
+        wave = self.open_wave("draft")
+        lanes = [
+            self.lane(wave, prompt=f"Strategy {name}.", model_id=model)
+            for name, model in (("A", None), ("B", None), ("C", "claude-fable"))
+        ]
+        client = LaneClient(lanes)
+        result = self.launch(wave, client)
+        self.assertEqual([lane["status"] for lane in result["lanes"]], ["launched"] * 3)
+        self.assertGreaterEqual(client.peak, 2)
+        self.assertEqual(len(client.dispatches), 3)
+        self.assertEqual(
+            sorted(lane["model"] for lane in result["lanes"]),
+            ["claude-fable", "gpt-6.3-astra", "gpt-6.3-astra"],
+        )
+        for lane in lanes:
+            intent = m365.records._read_record(
+                Path(lane["request_dir"]) / "intent.json"
+            )
+            self.assertEqual(
+                (intent["wave_id"], intent["authorized_calls"]), (wave["wave_id"], 1)
+            )
+        collected = m365.collect_wave(
+            root=self.root, project=self.project, wave_id=wave["wave_id"], client=client
+        )
+        self.assertEqual(
+            [lane["status"] for lane in collected["lanes"]], ["delivered"] * 3
+        )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["waves"][0]["next"],
+            "assess",
+        )
+        with self.assertRaisesRegex(m365.M365ResearchError, "assessment"):
+            self.open_wave("screen")
+        assessment = self.root / "assessment.json"
+        assessment.write_text(
+            json.dumps(
+                {
+                    "request_id": lanes[0]["request_id"],
+                    "disposition": "continue",
+                    "rationale": "Strategy A survives the coordinator's check.",
+                }
+            ),
+            encoding="utf-8",
+        )
+        m365.assess(
+            root=self.root,
+            project=self.project,
+            request_id=lanes[0]["request_id"],
+            assessment_file=assessment,
+        )
+        collected = m365.collect_wave(
+            root=self.root, project=self.project, wave_id=wave["wave_id"], client=client
+        )
+        self.assertEqual(
+            [lane["status"] for lane in collected["lanes"]],
+            ["assessed", "delivered", "delivered"],
+        )
+
+    def test_a_wave_needs_authority_and_ceilings_and_keeps_its_lanes_fixed(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "AB"]
+        client = LaneClient(lanes)
+        for changes, message in (
+            ({"authorized": False}, "authorize"),
+            ({"max_calls": 1}, "max-calls"),
+            ({"daily_limit": 1}, "daily-limit"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(m365.M365ResearchError, message),
+            ):
+                self.launch(wave, client, **changes)
+        self.assertEqual(client.calls, [])
+        with self.assertRaisesRegex(m365.M365ResearchError, "pending"):
+            m365.prepare(
+                root=self.root,
+                project=self.project,
+                catalog=WAVE_CATALOG,
+                prompt="Outside the wave.",
+                action_id="root-bridge",
+                sources=[self.source],
+            )
+        with self.assertRaisesRegex(m365.M365ResearchError, "launch-wave"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=lanes[0]["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.launch(wave, client)
+        with self.assertRaisesRegex(m365.M365ResearchError, "fixed"):
+            self.lane(wave, prompt="A late lane.")
+
+    def test_a_throttled_lane_stops_the_wave_and_unsent_lanes_wait(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "ABC"]
+        client = LaneClient(lanes, throttle_first=1)
+        result = self.launch(wave, client, max_concurrent=1)
+        self.assertTrue(result["throttled"])
+        self.assertEqual(
+            [lane["status"] for lane in result["lanes"]],
+            ["not_started", "held", "held"],
+        )
+        self.assertFalse((Path(lanes[1]["request_dir"]) / "intent.json").exists())
+        again = self.launch(wave, client)
+        self.assertEqual(
+            [lane["status"] for lane in again["lanes"]], ["launched", "launched"]
+        )
+        # The throttled lane is terminal; only the two held lanes went out.
+        self.assertEqual(len(client.dispatches), 3)
+
+    def test_a_turn_the_budget_holds_back_unsent_also_stops_the_wave(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "AB"]
+        client = LaneClient(lanes, throttle_first=1, throttle_code="m365_throttle_hold")
+        result = self.launch(wave, client, max_concurrent=1)
+        self.assertEqual(
+            [lane["status"] for lane in result["lanes"]], ["not_started", "held"]
+        )
+        self.assertTrue(result["throttled"])
+        self.assertIn("Not sent", result["lanes"][0]["reason"])
+
+    def test_a_wave_that_delivered_nothing_runs_its_phase_again(self):
+        wave = self.open_wave("draft")
+        self.launch(wave, LaneClient([self.lane(wave)], throttle_first=1))
+        status = m365.status(root=self.root, project=self.project)["waves"][0]
+        self.assertEqual(
+            ([lane["status"] for lane in status["lanes"]], status["next"]),
+            (["not_started"], "draft"),
+        )
+
+    def test_a_lane_that_fails_locally_does_not_hide_what_the_others_sent(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "ABC"]
+        ids = [lane["request_id"] for lane in lanes]
+        client, write = LaneClient(lanes), m365.records._write_record
+
+        def disk_full(path, value):
+            # B fails after its call went out; C, before its intent.
+            if (path.parent.name, path.name) in {
+                (ids[1], "attempt.json"),
+                (ids[2], "intent.json"),
+            }:
+                raise OSError("No space left on device")
+            return write(path, value)
+
+        with mock.patch.object(m365.records, "_write_record", disk_full):
+            result = self.launch(wave, client)
+        self.assertEqual(
+            [lane["status"] for lane in result["lanes"]],
+            ["launched", "launch_unknown", "held"],
+        )
+        self.assertEqual(
+            (result["unknown"], result["held"], result["errors"]),
+            ([ids[1]], [ids[2]], ids[1:]),
+        )
+        self.assertEqual(len(client.dispatches), 2)
+
+    def test_calls_already_started_from_this_root_count_toward_the_daily_limit(self):
+        first = self.open_wave("draft")
+        lanes = [self.lane(first)]
+        client = LaneClient(lanes)
+        self.launch(first, client)
+        m365.collect_wave(
+            root=self.root,
+            project=self.project,
+            wave_id=first["wave_id"],
+            client=client,
+        )
+        second = m365.wave_open(
+            root=self.root, project=self.project, action_id="next-step", phase="draft"
+        )
+        more = [
+            self.lane(second, action_id="next-step", prompt=f"Strategy {name}.")
+            for name in "BC"
+        ]
+        client.prepared.update({lane["request_id"]: lane for lane in more})
+        with self.assertRaisesRegex(m365.M365ResearchError, "1 M365 calls started"):
+            self.launch(second, client, daily_limit=2)
+        self.assertEqual(len(client.dispatches), 1)
+        self.launch(second, client, daily_limit=3)
+        self.assertEqual(len(client.dispatches), 3)
+
+    def test_ultra_reviews_of_one_candidate_span_two_model_families(self):
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        review = {
+            "role": "audit",
+            "candidate_file": candidate,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        astra = [self.lane(wave, prompt=f"Audit {n}.", **review) for n in "AB"]
+        client = LaneClient(astra)
+        with self.assertRaisesRegex(m365.M365ResearchError, "two model families"):
+            self.launch(wave, client)
+        self.assertEqual(client.calls, [])
+        fable = self.lane(wave, prompt="Audit C.", model_id="claude-fable", **review)
+        client.prepared[fable["request_id"]] = fable
+        result = self.launch(wave, client)
+        self.assertEqual(
+            sorted(lane["model"] for lane in result["lanes"]),
+            ["claude-fable", "gpt-6.3-astra", "gpt-6.3-astra"],
+        )
+
+    def test_a_throttled_review_leaves_no_second_family_for_the_held_ones(self):
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        review = {
+            "role": "audit",
+            "candidate_file": candidate,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        lanes = [
+            self.lane(wave, prompt="Audit F.", model_id="claude-fable", **review),
+            *(self.lane(wave, prompt=f"Audit {n}.", **review) for n in "AB"),
+        ]
+        client = LaneClient(lanes, throttle_first=1)
+        self.launch(wave, client, max_concurrent=1)
+        with self.assertRaisesRegex(m365.M365ResearchError, "two model families"):
+            self.launch(wave, client)
+        self.assertEqual(len(client.dispatches), 1)
+        evidence = self.root / "evidence.txt"
+        evidence.write_text("Closed unsent: no second family remains.\n", "utf-8")
+        for lane in lanes[1:]:
+            m365.record_failure(
+                root=self.root,
+                project=self.project,
+                request_id=lane["request_id"],
+                outcome="not_started",
+                reason="Held after the Fable review was throttled.",
+                evidence_file=evidence,
+            )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["waves"][0]["next"],
+            "screen",
+        )
+        self.open_wave("screen")
+
+    def test_opus_on_the_runtime_is_a_second_family_when_fable_is_not_offered(self):
+        no_fable = catalog(
+            runtime=[
+                {"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]},
+                {"id": "opus-5.5", "efforts": ["xhigh", "max"]},
+            ],
+            chat=[
+                {**FABLE_MAX_CHAT, "offered": False, "efforts": []},
+                ASTRA_63_CHAT,
+            ],
+        )
+        opus = m365.select_model(no_fable, role="audit", model_id="opus-5.5")
+        self.assertEqual((opus["backend"], opus["reasoning_effort"]), ("cowork", "max"))
+        for profile, model in (("max", "opus-5.5"), ("ultra", "claude-opus-5.5")):
+            with (
+                self.subTest(profile=profile, model=model),
+                self.assertRaises(m365.M365ResearchError),
+            ):
+                m365.select_model(
+                    no_fable, profile=profile, role="audit", model_id=model
+                )
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        review = {
+            "catalog": no_fable,
+            "role": "audit",
+            "candidate_file": candidate,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        lanes = [
+            self.lane(wave, prompt="Audit A.", **review),
+            self.lane(wave, prompt="Audit B.", model_id="opus-5.5", **review),
+        ]
+        client = LaneClient(lanes)
+        client.catalog = no_fable
+        result = self.launch(wave, client)
+        self.assertEqual(
+            [(lane["model"], lane["backend"]) for lane in result["lanes"]],
+            [("gpt-6.3-astra", "chat"), ("opus-5.5", "cowork")],
+        )
+
+    def test_records_and_commands_using_the_old_profile_names_still_work(self):
+        self.assertEqual(
+            m365.select_model(WAVE_CATALOG, profile="max-strict", role="audit"),
+            m365.select_model(WAVE_CATALOG, profile="max", role="audit"),
+        )
+        old = m365.prepare(
+            root=self.root,
+            project=self.project,
+            catalog=catalog(),
+            prompt="Map the landscape.",
+            action_id="root-bridge",
+            profile="ensemble-ultra",
+            role="landscape",
+            sources=[self.source],
+        )
+        path = Path(old["request_dir"]) / "request.json"
+        record = m365.records._read_record(path)
+        self.assertEqual(record["profile"], "ultra")
+        # A request written before the rename keeps its name and still launches.
+        record["profile"] = "ensemble-ultra"
+        path.unlink()
+        m365.records._write_record(path, record)
+        client = Client(old)
+        m365.launch(
+            root=self.root,
+            project=self.project,
+            request_id=old["request_id"],
+            authorized=True,
+            client=client,
+        )
+        collected = m365.collect(
+            root=self.root,
+            project=self.project,
+            request_id=old["request_id"],
+            client=client,
+        )
+        self.assertEqual(collected["status"], "delivered")
 
 
 class M365CliTests(unittest.TestCase):

@@ -4,7 +4,7 @@
 hard proof step, counterexample search, or audit. Come back to the exact
 sources, the original result, and what's still open.
 
-[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Interactive explorer](https://andyzengmath.github.io/deep-think/) · [Research protocol](references/research-protocol.md)
+[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Run M365 ultra](#run-m365-ultra) · [Interactive explorer](https://andyzengmath.github.io/deep-think/) · [Research protocol](references/research-protocol.md)
 
 ![Keep the thread. An example research record connects candidate r12 to a fresh audit and an open gap that becomes the next session's starting point.](figures/research-ledger.svg)
 
@@ -60,15 +60,17 @@ typefaces from Google Fonts.
 | Mode | Use it when | Models |
 | --- | --- | --- |
 | [Native](#native) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort. |
-| [M365 ensemble-ultra](#m365-ensemble-ultra) | You want complementary model roles and have authorized M365. | Fable explores and challenges; Astra/max constructs, audits, repairs, and synthesizes. |
-| [M365 max-strict](#m365-max-strict) | You want one model policy and have authorized M365. | Astra/max for every role. |
+| [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves: GPT-6.3 Astra plus a second family (Fable, or Opus 5.5 where Fable isn't offered) at `max`, cross-checked by fresh reviews. |
+| [M365 max](#m365-max) | You want one model and one call at a time, and you've authorized M365. | Astra at `max` for every role. |
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | The project's recorded deployment; never an automatic fallback. |
 
 M365 requires an installed, authenticated
 [m365-copilot-api](https://github.com/andyzengmath/m365-copilot-api) and Node.
-`ensemble-ultra` is the M365 profile default, not a provider effort level.
-Each M365 call needs authorization; installing the skill does not authorize
-spending or sending sources.
+`ultra` is the M365 default. It names a parallel profile, not an effort level:
+M365 has no `ultra` effort, so every lane asks for `max`. The earlier names
+`ensemble-ultra` and `max-strict` still work.
+Each M365 call or wave needs authorization; installing the skill does not
+authorize spending or sending sources.
 
 ## Models
 
@@ -81,7 +83,7 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
 | Mode | Astra, in order | Effort | Other models |
 | --- | --- | --- | --- |
 | Native | GPT-6.3 Astra, then 6.2, then 6 | `ultra`, else `max`; long context when offered | None |
-| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for `ensemble-ultra` exploration and counterexamples, at `max` where offered |
+| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for exploration and counterexamples at `max` where offered; in `ultra`, Fable or Opus 5.5 (agent runtime, `max`) as the second family |
 | Legacy API | The project's deployment, `gpt-6-astra` by default | `max` in `pro` mode | After retryable failures: a backup GPT-6 resource, then `gpt-5.6-sol` and `gpt-5.4-pro` |
 
 - **No quiet downgrades.** An older Astra runs only when no newer one is
@@ -92,22 +94,60 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
   advertised GPT-6.3 Astra at `max` with long context. See
   [recognized IDs](CONFIGURATION.md#capability-selection) and
   [host notes](references/native-hosts.md).
-- **M365 checks your account live.** GPT-6.3 Astra runs on Copilot Chat,
-  where `max` is a thinking level; GPT-6.2 Astra runs on the agent runtime,
-  which wins when both offer the same version. Fable also takes Chat `max`.
+- **M365 checks your account live.** GPT-6.3 Astra runs on the agent runtime
+  when it's listed there at `max`, and otherwise on Copilot Chat, where `max`
+  is a thinking level; the runtime wins when both offer the same version. Fable also takes Chat `max`.
   Deep Think requests Chat `max` only when `models --live` shows that your
   account's model selector offers it, and launch rechecks with
   `--strict-selection`. Chat doesn't report the effort it used, so receipts
   record `max` as requested. An older m365-copilot-api without Chat thinking
   levels keeps Astra roles on the agent runtime and sends Fable Chat no
   effort. An account whose selector doesn't offer Fable gets no Fable role:
-  there its Chat tone answered as another model, so `ensemble-ultra` refuses
-  those roles, and `max-strict` runs Astra throughout. A Chat launch also
+  there its Chat tone answered as another model, so `ultra` refuses
+  those roles, and `max` runs Astra throughout. A Chat launch also
   refuses while an inherited `M365_*` variable would change its scenario,
   transport or proxy, until you accept it with `--accept-chat-env`.
 - **Legacy keeps its history.** The API runner resumes existing
   investigations with their recorded deployment and is never chosen
   automatically. See [legacy configuration](references/legacy-azure-configuration.md).
+
+## Run M365 ultra
+
+Name `ultra`, what it may send, and a call ceiling. For example:
+
+> Use deep-think ultra on M365 for the bridge lemma in `proof.md`, with the
+> premises in `lemmas.md`. You may send both files and make up to 24 M365
+> calls for this step.
+
+The agent then works in waves. A wave is one phase of the step (frame,
+draft, screen, repair, audit, or synthesis) run as parallel lanes, and each
+lane is its own frozen request with its own receipt. Every delivered lane is
+assessed before the next wave opens.
+
+| Step | Command | What happens |
+| --- | --- | --- |
+| Open | `m365 wave-open --phase draft` | Starts one phase of one action. No model call. |
+| Add lanes | `m365 prepare --wave <id>` | Freezes one lane's packet and model; once per lane. No model call. |
+| Send | `m365 launch-wave --wave <id> --authorize-m365 --max-calls 24` | Rechecks every lane against the live catalog, then sends them together. |
+| Collect | `m365 collect-wave --wave <id>` | Reads each lane's own result. Never resends. |
+
+Every command also takes `--root` and `--project`; the
+[wave protocol](references/m365-backend.md#ultra-waves) has full examples.
+
+- **Nothing goes out past a ceiling.** `--max-calls` covers every M365 call
+  for the action, this wave included. `--daily-limit` (default 150) counts
+  the calls started from the transcript root in the last 24 hours.
+- **Runtime lanes spend credits.** Astra lanes run on the agent runtime when
+  it lists the newest Astra at `max`, as it did in December 2026, and
+  otherwise on Copilot Chat. The second family is Fable on Chat where your
+  account offers it, or else Opus 5.5 on the runtime. Every runtime run
+  spends Copilot credits: about 41 for a five-line proof.
+- **A throttle stops the wave.** Up to four lanes run at once, sharing the
+  account's turn budget. If M365 throttles one anyway, or the budget holds
+  one back, no further lanes start; running `launch-wave` again later sends
+  only the held ones.
+- **Reviews cross families.** Two or more reviews of one candidate must come
+  from two model families. Agreement between lanes is not proof.
 
 ## Thinking architectures
 
@@ -123,21 +163,22 @@ The host runs the worker; the Python recorder doesn't call a model.
 Independent audits start a fresh worker.
 [Native walkthrough](SKILL.md#execute-one-native-turn) · [Detailed flow](figures/native-architecture.md)
 
-### M365 ensemble-ultra
+### M365 ultra
 
-[![Ensemble-ultra: freeze one role, route exploration and counterexamples to Fable or construction, audit, repair, and synthesis to Astra/max, then collect and assess the original result.](figures/ensemble-ultra-architecture.svg)](figures/ensemble-ultra-architecture.svg)
+[![Ultra: frame the problem, then run parallel lanes in waves. Independent drafts from two model families, cross-family reviews, repairs, and three fresh audits come before synthesis. Each lane keeps its own frozen packet and receipt, and a throttle stops the wave.](figures/ultra-architecture.svg)](figures/ultra-architecture.svg)
 
-Fable's challenge and Astra's audit serve different purposes. They aren't
-votes, and each action uses its own frozen packet and authorization.
-[M365 walkthrough](references/m365-backend.md#freeze-authorize-collect) · [Detailed flow](figures/ensemble-ultra-architecture.md)
+Each wave sends its lanes together under one authorization and a call
+ceiling, and every lane is still its own frozen request. Lanes never see
+each other's drafts, and agreement between lanes is not proof.
+[Wave protocol](references/m365-backend.md#ultra-waves) · [Detailed flow](figures/ultra-architecture.md)
 
-### M365 max-strict
+### M365 max
 
-[![Max-strict: freeze one role and its evidence, use advertised Astra/max, then collect the original result and check review scope coverage.](figures/max-strict-architecture.svg)](figures/max-strict-architecture.svg)
+[![Max: freeze one role and its evidence, use advertised Astra/max, then collect the original result and check review scope coverage.](figures/max-architecture.svg)](figures/max-architecture.svg)
 
-The model policy is the same across roles. A fresh, version-bound review
-is independent of the construction session, not necessarily a different model.
-[Review walkthrough](references/m365-backend.md#fresh-version-bound-review) · [Detailed flow](figures/max-strict-architecture.md)
+One model, one call at a time. A fresh, version-bound review is independent
+of the construction session, not necessarily a different model.
+[Review walkthrough](references/m365-backend.md#fresh-version-bound-review) · [Detailed flow](figures/max-architecture.md)
 
 ### Legacy API
 
@@ -170,7 +211,7 @@ A continuation keeps API context. It isn't an independent audit.
 | --- | --- |
 | Agent instructions and native commands | [SKILL.md](SKILL.md) |
 | Host catalogs, handoffs, and local recorder | [Configuration](CONFIGURATION.md) |
-| M365 commands, independent review, recovery, and cleanup | [M365 backend](references/m365-backend.md) |
+| M365 commands, ultra waves, independent review, recovery, and cleanup | [M365 backend](references/m365-backend.md) |
 | What counts as a checked proof | [Research protocol](references/research-protocol.md) |
 | Historical API setup | [Legacy configuration](references/legacy-azure-configuration.md) |
 
