@@ -4,7 +4,7 @@
 hard proof step, counterexample search, or audit. Come back to the exact
 sources, the original result, and what's still open.
 
-[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Interactive explorer](https://andyzengmath.github.io/deep-think/) · [Research protocol](references/research-protocol.md)
+[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Models](#models) · [Run M365 ultra](#run-m365-ultra) · [Interactive explorer](https://andyzengmath.github.io/deep-think/) · [Research protocol](references/research-protocol.md)
 
 ![Keep the thread. An example research record connects candidate r12 to a fresh audit and an open gap that becomes the next session's starting point.](figures/research-ledger.svg)
 
@@ -111,6 +111,43 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
   investigations with their recorded deployment and is never chosen
   automatically. See [legacy configuration](references/legacy-azure-configuration.md).
 
+## Run M365 ultra
+
+Name `ultra`, what it may send, and a call ceiling. For example:
+
+> Use deep-think ultra on M365 for the bridge lemma in `proof.md`, with the
+> premises in `lemmas.md`. You may send both files and make up to 24 M365
+> calls for this step.
+
+The agent then works in waves. A wave is one phase of the step (frame,
+draft, screen, repair, audit, or synthesis) run as parallel lanes, and each
+lane is its own frozen request with its own receipt. Every delivered lane is
+assessed before the next wave opens.
+
+| Step | Command | What happens |
+| --- | --- | --- |
+| Open | `m365 wave-open --phase draft` | Starts one phase of one action. No model call. |
+| Add lanes | `m365 prepare --wave <id>` | Freezes one lane's packet and model; once per lane. No model call. |
+| Send | `m365 launch-wave --wave <id> --authorize-m365 --max-calls 24` | Rechecks every lane against the live catalog, then sends them together. |
+| Collect | `m365 collect-wave --wave <id>` | Reads each lane's own result. Never resends. |
+
+Every command also takes `--root` and `--project`; the
+[wave protocol](references/m365-backend.md#ultra-waves) has full examples.
+
+- **Nothing goes out past a ceiling.** `--max-calls` covers every M365 call
+  for the action, this wave included. `--daily-limit` (default 150) counts
+  the calls started from the transcript root in the last 24 hours.
+- **Runtime lanes spend credits.** Astra lanes run on the agent runtime when
+  it lists the newest Astra at `max`, as it did in December 2026, and
+  otherwise on Copilot Chat. The second family is Fable on Chat where your
+  account offers it, or else Opus 5.5 on the runtime. Every runtime run
+  spends Copilot credits: about 41 for a five-line proof.
+- **A throttle stops the wave.** Up to four lanes run at once, sharing the
+  account's turn budget. If M365 still throttles one, no further lanes
+  start; running `launch-wave` again later sends only the held ones.
+- **Reviews cross families.** Two or more reviews of one candidate must come
+  from two model families. Agreement between lanes is not proof.
+
 ## Thinking architectures
 
 Each diagram shows how one research action is scoped, run, and recovered.
@@ -173,7 +210,7 @@ A continuation keeps API context. It isn't an independent audit.
 | --- | --- |
 | Agent instructions and native commands | [SKILL.md](SKILL.md) |
 | Host catalogs, handoffs, and local recorder | [Configuration](CONFIGURATION.md) |
-| M365 commands, independent review, recovery, and cleanup | [M365 backend](references/m365-backend.md) |
+| M365 commands, ultra waves, independent review, recovery, and cleanup | [M365 backend](references/m365-backend.md) |
 | What counts as a checked proof | [Research protocol](references/research-protocol.md) |
 | Historical API setup | [Legacy configuration](references/legacy-azure-configuration.md) |
 

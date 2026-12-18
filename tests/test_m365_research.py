@@ -1476,6 +1476,30 @@ class M365WaveTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(m365.M365ResearchError, "assessment"):
             self.open_wave("screen")
+        assessment = self.root / "assessment.json"
+        assessment.write_text(
+            json.dumps(
+                {
+                    "request_id": lanes[0]["request_id"],
+                    "disposition": "continue",
+                    "rationale": "Strategy A survives the coordinator's check.",
+                }
+            ),
+            encoding="utf-8",
+        )
+        m365.assess(
+            root=self.root,
+            project=self.project,
+            request_id=lanes[0]["request_id"],
+            assessment_file=assessment,
+        )
+        collected = m365.collect_wave(
+            root=self.root, project=self.project, wave_id=wave["wave_id"], client=client
+        )
+        self.assertEqual(
+            [lane["status"] for lane in collected["lanes"]],
+            ["assessed", "delivered", "delivered"],
+        )
 
     def test_a_wave_needs_authority_and_ceilings_and_keeps_its_lanes_fixed(self):
         wave = self.open_wave("draft")
@@ -1531,6 +1555,67 @@ class M365WaveTests(unittest.TestCase):
         # The throttled lane is terminal; only the two held lanes went out.
         self.assertEqual(len(client.dispatches), 3)
 
+    def test_a_wave_that_delivered_nothing_runs_its_phase_again(self):
+        wave = self.open_wave("draft")
+        self.launch(wave, LaneClient([self.lane(wave)], throttle_first=1))
+        status = m365.status(root=self.root, project=self.project)["waves"][0]
+        self.assertEqual(
+            ([lane["status"] for lane in status["lanes"]], status["next"]),
+            (["not_started"], "draft"),
+        )
+
+    def test_a_lane_that_fails_locally_does_not_hide_what_the_others_sent(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "ABC"]
+        ids = [lane["request_id"] for lane in lanes]
+        client, write = LaneClient(lanes), m365.records._write_record
+
+        def disk_full(path, value):
+            # B fails after its call went out; C, before its intent.
+            if (path.parent.name, path.name) in {
+                (ids[1], "attempt.json"),
+                (ids[2], "intent.json"),
+            }:
+                raise OSError("No space left on device")
+            return write(path, value)
+
+        with mock.patch.object(m365.records, "_write_record", disk_full):
+            result = self.launch(wave, client)
+        self.assertEqual(
+            [lane["status"] for lane in result["lanes"]],
+            ["launched", "launch_unknown", "held"],
+        )
+        self.assertEqual(
+            (result["unknown"], result["held"], result["errors"]),
+            ([ids[1]], [ids[2]], ids[1:]),
+        )
+        self.assertEqual(len(client.dispatches), 2)
+
+    def test_calls_already_started_from_this_root_count_toward_the_daily_limit(self):
+        first = self.open_wave("draft")
+        lanes = [self.lane(first)]
+        client = LaneClient(lanes)
+        self.launch(first, client)
+        m365.collect_wave(
+            root=self.root,
+            project=self.project,
+            wave_id=first["wave_id"],
+            client=client,
+        )
+        second = m365.wave_open(
+            root=self.root, project=self.project, action_id="next-step", phase="draft"
+        )
+        more = [
+            self.lane(second, action_id="next-step", prompt=f"Strategy {name}.")
+            for name in "BC"
+        ]
+        client.prepared.update({lane["request_id"]: lane for lane in more})
+        with self.assertRaisesRegex(m365.M365ResearchError, "1 M365 calls started"):
+            self.launch(second, client, daily_limit=2)
+        self.assertEqual(len(client.dispatches), 1)
+        self.launch(second, client, daily_limit=3)
+        self.assertEqual(len(client.dispatches), 3)
+
     def test_ultra_reviews_of_one_candidate_span_two_model_families(self):
         candidate = self.root / "candidate.md"
         candidate.write_text("Candidate proof.\n", encoding="utf-8")
@@ -1554,6 +1639,43 @@ class M365WaveTests(unittest.TestCase):
             sorted(lane["model"] for lane in result["lanes"]),
             ["claude-fable", "gpt-6.3-astra", "gpt-6.3-astra"],
         )
+
+    def test_a_throttled_review_leaves_no_second_family_for_the_held_ones(self):
+        candidate = self.root / "candidate.md"
+        candidate.write_text("Candidate proof.\n", encoding="utf-8")
+        wave = self.open_wave("screen")
+        review = {
+            "role": "audit",
+            "candidate_file": candidate,
+            "scopes": ["SCOPE-1"],
+            "context_mode": "independent",
+            "context_note": "Fresh review of the frozen candidate.",
+        }
+        lanes = [
+            self.lane(wave, prompt="Audit F.", model_id="claude-fable", **review),
+            *(self.lane(wave, prompt=f"Audit {n}.", **review) for n in "AB"),
+        ]
+        client = LaneClient(lanes, throttle_first=1)
+        self.launch(wave, client, max_concurrent=1)
+        with self.assertRaisesRegex(m365.M365ResearchError, "two model families"):
+            self.launch(wave, client)
+        self.assertEqual(len(client.dispatches), 1)
+        evidence = self.root / "evidence.txt"
+        evidence.write_text("Closed unsent: no second family remains.\n", "utf-8")
+        for lane in lanes[1:]:
+            m365.record_failure(
+                root=self.root,
+                project=self.project,
+                request_id=lane["request_id"],
+                outcome="not_started",
+                reason="Held after the Fable review was throttled.",
+                evidence_file=evidence,
+            )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["waves"][0]["next"],
+            "screen",
+        )
+        self.open_wave("screen")
 
     def test_opus_on_the_runtime_is_a_second_family_when_fable_is_not_offered(self):
         no_fable = catalog(

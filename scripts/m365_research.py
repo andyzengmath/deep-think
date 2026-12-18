@@ -30,6 +30,8 @@ PENDING = {"prepared", "launch_unknown", "launched"}
 # Every lane process reads one shared turn budget, so concurrent lanes wait for
 # the account's throttle instead of tripping it (m365-copilot-proxy turn-budget).
 THROTTLE_ENV = {"M365_AVOID_THROTTLING": "1", "M365_DEBUG": "1"}
+# The recorded reason that marks a throttled lane and stops its wave.
+THROTTLED = "M365 throttled this account before the model answered; wait for the throttle to lift."
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
@@ -1045,12 +1047,7 @@ def _send(row, plan, client, **extra):
             and not (result.stdout or b"").strip()
         ):
             # M365 answers a throttled turn with its refusal, not the model's work.
-            return _failure(
-                row,
-                "not_started",
-                "M365 throttled this account before the model answered; wait for the throttle to lift.",
-                "private/launch.stderr",
-            )
+            return _failure(row, "not_started", THROTTLED, "private/launch.stderr")
         raise M365ResearchError(
             "CLI launch failed; the preserved invocation remains unknown until reconciled."
         )
@@ -1554,7 +1551,7 @@ def status(*, root, project):
         lanes = [
             row for row in rows if row["request"].get("wave_id") == wave["wave_id"]
         ]
-        launched = bool(_wave_launches(base, wave["wave_id"]))
+        launches = len(_wave_launches(base, wave["wave_id"]))
         waves.append(
             {
                 "wave_id": wave["wave_id"],
@@ -1562,7 +1559,7 @@ def status(*, root, project):
                 "phase": wave["phase"],
                 "profile": wave["profile"],
                 "input_revision": wave["input_revision"],
-                "launches": len(_wave_launches(base, wave["wave_id"])),
+                "launches": launches,
                 "lanes": [
                     {
                         "request_id": row["request"]["request_id"],
@@ -1573,7 +1570,7 @@ def status(*, root, project):
                     }
                     for row in lanes
                 ],
-                "next": _wave_next(wave, lanes, launched),
+                "next": _wave_next(wave, lanes, launches > 0),
             }
         )
     return {
@@ -1759,14 +1756,15 @@ def _check_review_families(wave, lanes):
     reviews = {}
     for row in lanes:
         request = row["request"]
-        if request["role"] in REVIEW_ROLES:
+        # A throttled or refused lane never ran, so it reviewed nothing.
+        if request["role"] in REVIEW_ROLES and row["status"] != "not_started":
             reviews.setdefault(request["candidate_sha256"], []).append(
                 _family(request["selection"]["model"])
             )
     for families in reviews.values():
         if len(families) > 1 and len(set(families)) < 2:
             raise M365ResearchError(
-                "Ultra reviews of one candidate need at least two model families (for example Astra and Fable)."
+                "Ultra reviews of one candidate need at least two model families (for example Astra and Fable). A launched wave's lanes are fixed: close its held lanes with record-failure --outcome not_started and open a new wave."
             )
 
 
@@ -1923,10 +1921,17 @@ def launch_wave(
                     wave_launch=launch_name,
                     client_env=getattr(client, "env", None),
                 )
-            except M365ResearchError as error:
-                return {"status": "launch_unknown", "error": str(error)}
-            if outcome.get("status") == "not_started" and "throttled" in str(
-                outcome.get("reason")
+            except (M365ResearchError, OSError, UnicodeError) as error:
+                # One lane's failure mustn't hide what the others sent. Without its
+                # intent the lane never went out and stays prepared.
+                sent = (row["folder"] / "intent.json").exists()
+                return {
+                    "status": "launch_unknown" if sent else "held",
+                    "error": str(error) or type(error).__name__,
+                }
+            if (
+                outcome.get("status") == "not_started"
+                and outcome.get("reason") == THROTTLED
             ):
                 throttled.set()
             return outcome
@@ -1965,8 +1970,9 @@ def launch_wave(
         "throttled": throttled.is_set(),
         "held": [lane["request_id"] for lane in results if lane["status"] == "held"],
         "unknown": [lane["request_id"] for lane in unknown],
+        "errors": [lane["request_id"] for lane in results if "error" in lane],
         "mathematical_acceptance": "not_assessed",
-        "note": "Held lanes were never sent; launch the wave again once the throttle lifts. Unknown lanes need reconcile, never relaunch.",
+        "note": "Held lanes were never sent; launch the wave again once the throttle lifts or a lane's local error is fixed. Unknown lanes need reconcile, never relaunch.",
     }
 
 
@@ -1986,7 +1992,8 @@ def collect_wave(*, root, project, wave_id, wait=False, client=None):
             "role": row["request"]["role"],
             "model": row["request"]["selection"]["model"],
         }
-        if row["status"] in {"prepared", "launch_unknown"}:
+        # Only a launched lane has anything new to read.
+        if row["status"] != "launched":
             results.append({**lane, "status": row["status"]})
             continue
         try:
@@ -2025,6 +2032,9 @@ def _wave_next(wave, lanes, launched):
         return "frame"
     if "repair" in dispositions:
         return "repair"
+    if not dispositions & {"continue", "ready_for_human_review"}:
+        # No lane left a result to build on: run this phase again.
+        return wave["phase"]
     return {
         "frame": "draft",
         "draft": "screen",
@@ -2226,8 +2236,14 @@ def main(argv=None, *, stdout=None, stderr=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             records._write_once(path, records._json(result).encode("utf-8"))
         stdout.write(records._json(result))
-        # A wave lane whose launch is unknown needs reconciliation, never a rerun.
-        return 1 if isinstance(result, dict) and result.get("unknown") else 0
+        # A wave lane whose launch is unknown needs reconciliation, never a rerun;
+        # one held back by a local error needs that fixed first.
+        return (
+            1
+            if isinstance(result, dict)
+            and (result.get("unknown") or result.get("errors"))
+            else 0
+        )
     except (
         M365ResearchError,
         OSError,

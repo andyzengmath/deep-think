@@ -172,7 +172,7 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
   in a day.
 - Every lane is rechecked against one live catalog before any lane is sent.
 - In `ultra`, two or more reviews of the same candidate must come from at
-  least two model families.
+  least two model families. A lane that never started doesn't count.
 
 **How it sends:**
 
@@ -188,16 +188,21 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
 
 - A lane M365 throttles before the model answers is recorded `not_started`,
   and no further lanes start.
-- Lanes that were never sent stay prepared. Running `launch-wave` again
-  later sends only those.
+- Lanes that were never sent stay prepared and are reported `held`, with the
+  error if a local failure stopped one before its intent was written. Running
+  `launch-wave` again later sends only those.
 - A lane whose outcome is unknown needs `reconcile`, never a rerun.
-  `launch-wave` exits 1 when any lane is unknown.
-- After a wave is launched, its lanes are fixed; open a new wave instead.
+  `launch-wave` exits 1 when any lane is unknown or reports an error.
+- After a wave is launched, its lanes are fixed; open a new wave instead. To
+  drop held lanes, for example when a throttled Fable review leaves only Astra
+  reviews of a candidate, close each with `record-failure --outcome
+  not_started` first.
 
 **Between waves:** one open wave per project, and every delivered lane is
 assessed before the next wave opens. `status` lists each wave's lanes, their
 model families, and the advised next step: launch, collect, assess, or the
-next phase.
+phase to run next. A wave whose lanes all failed or were assessed
+`inconclusive` runs its phase again.
 
 **Independence and stopping.** Draft lanes never see each other's results.
 Votes and agreement between lanes don't establish a proof; reviews do. A
