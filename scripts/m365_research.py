@@ -30,8 +30,17 @@ PENDING = {"prepared", "launch_unknown", "launched"}
 # Every lane process reads one shared turn budget, so concurrent lanes wait for
 # the account's throttle instead of tripping it (m365-copilot-proxy turn-budget).
 THROTTLE_ENV = {"M365_AVOID_THROTTLING": "1", "M365_DEBUG": "1"}
-# The recorded reason that marks a throttled lane and stops its wave.
+# The recorded reasons that mark a throttled lane and stop its wave.
 THROTTLED = "M365 throttled this account before the model answered; wait for the throttle to lift."
+BUDGET_HELD = "Not sent: the account's turn budget (M365_AVOID_THROTTLING) held this turn back to avoid or wait out a throttle."
+# Chat refusals that leave the model's work undone: M365's own throttle, and the
+# CLI proxy's turn budget refusing a turn it would wait too long for, unsent
+# (m365-copilot-proxy turnBudgetHoldResponse).
+THROTTLE_CODES = {
+    "m365_throttled": THROTTLED,
+    "m365_throttle_hold": BUDGET_HELD,
+    "m365_turn_budget": BUDGET_HELD,
+}
 ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synthesis")
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
@@ -1042,12 +1051,17 @@ def _send(row, plan, client, **extra):
             )
         if (
             chat
-            and error.get("code") == "m365_throttled"
+            and error.get("code") in THROTTLE_CODES
             and result.returncode == 1
             and not (result.stdout or b"").strip()
         ):
-            # M365 answers a throttled turn with its refusal, not the model's work.
-            return _failure(row, "not_started", THROTTLED, "private/launch.stderr")
+            # M365, or the turn budget before it, refused the turn: no model work.
+            return _failure(
+                row,
+                "not_started",
+                THROTTLE_CODES[error["code"]],
+                "private/launch.stderr",
+            )
         raise M365ResearchError(
             "CLI launch failed; the preserved invocation remains unknown until reconciled."
         )
@@ -1749,10 +1763,8 @@ def _recent_dispatches(root, hours=24):
     return count
 
 
-def _check_review_families(wave, lanes):
-    """In ultra, two or more reviews of one candidate span two model families."""
-    if wave["profile"] != "ultra":
-        return
+def _check_review_families(lanes):
+    """Two or more reviews of one candidate span two model families."""
     reviews = {}
     for row in lanes:
         request = row["request"]
@@ -1768,10 +1780,9 @@ def _check_review_families(wave, lanes):
             )
 
 
-def wave_open(
-    *, root, project, action_id, phase, profile="ultra", input_revision=None, note=None
-):
-    profile = _profile(profile)
+def wave_open(*, root, project, action_id, phase, input_revision=None, note=None):
+    # Waves are `ultra`'s alone: `max` sends one request at a time.
+    profile = "ultra"
     records._text(action_id, "Action ID")
     if phase not in WAVE_PHASES:
         raise M365ResearchError("Unknown wave phase.")
@@ -1876,7 +1887,7 @@ def launch_wave(
             raise M365ResearchError(
                 f"{recent} M365 calls started from this root in the last 24 hours; {len(ready)} more would pass --daily-limit {daily_limit}."
             )
-        _check_review_families(wave, lanes)
+        _check_review_families(lanes)
         buffers = {row["request"]["request_id"]: _undispatched(row) for row in ready}
         client = client or M365Client(env=_throttle_env())
         _cli_contract(client)
@@ -1931,7 +1942,7 @@ def launch_wave(
                 }
             if (
                 outcome.get("status") == "not_started"
-                and outcome.get("reason") == THROTTLED
+                and outcome.get("reason") in THROTTLE_CODES.values()
             ):
                 throttled.set()
             return outcome
@@ -2094,9 +2105,6 @@ def _parser():
     )
     opened.add_argument("--action-id", required=True)
     opened.add_argument("--phase", choices=WAVE_PHASES, required=True)
-    opened.add_argument(
-        "--profile", choices=PROFILES + tuple(PROFILE_ALIASES), default="ultra"
-    )
     opened.add_argument("--input-revision", type=int)
     opened.add_argument("--note")
     waved = commands.add_parser(

@@ -126,7 +126,8 @@ together.
 
 A wave is one phase of one action, run as parallel lanes. Each lane is an
 ordinary frozen request, with its own packet, intent, bound receipt, and
-assessment; only dispatch is shared. Typical phases:
+assessment; only dispatch is shared. Waves always run `ultra`; `max` sends one
+request at a time. Typical phases:
 
 | Phase | Lanes | Purpose |
 | --- | --- | --- |
@@ -171,8 +172,8 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
   last 24 hours. M365 throttled one account after about 190 new conversations
   in a day.
 - Every lane is rechecked against one live catalog before any lane is sent.
-- In `ultra`, two or more reviews of the same candidate must come from at
-  least two model families. A lane that never started doesn't count.
+- Two or more reviews of the same candidate must come from at least two model
+  families. A lane that never started doesn't count.
 
 **How it sends:**
 
@@ -186,8 +187,9 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
 
 **After a throttle or failure:**
 
-- A lane M365 throttles before the model answers is recorded `not_started`,
-  and no further lanes start.
+- A lane M365 throttles before the model answers, or that the turn budget
+  holds back unsent because it would wait too long, is recorded
+  `not_started`, and no further lanes start.
 - Lanes that were never sent stay prepared and are reported `held`, with the
   error if a local failure stopped one before its intent was written. Running
   `launch-wave` again later sends only those.

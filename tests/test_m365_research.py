@@ -205,11 +205,14 @@ WAVE_CATALOG = catalog(chat=[FABLE_MAX_CHAT, ASTRA_63_CHAT])
 class LaneClient(Client):
     """Answers each Chat lane for its own request, and records how many ran at once."""
 
-    def __init__(self, prepared=(), *, throttle_first=0, hold=0.3):
+    def __init__(
+        self, prepared=(), *, throttle_first=0, throttle_code="m365_throttled", hold=0.3
+    ):
         super().__init__()
         self.catalog = WAVE_CATALOG
         self.prepared = {lane["request_id"]: lane for lane in prepared}
         self.throttle_first = throttle_first
+        self.throttle_code = throttle_code
         self.hold = hold
         self.lock = threading.Lock()
         self.active = self.peak = self.generated = 0
@@ -226,7 +229,12 @@ class LaneClient(Client):
         try:
             time.sleep(self.hold)
             if throttled:
-                error = {"kind": "api", "code": "m365_throttled", "retry_after": 60}
+                error = {
+                    "kind": "api",
+                    "status": 429,
+                    "code": self.throttle_code,
+                    "retry_after": 60,
+                }
                 return subprocess.CompletedProcess(
                     args, 1, b"", json.dumps(error).encode("utf-8")
                 )
@@ -1554,6 +1562,17 @@ class M365WaveTests(unittest.TestCase):
         )
         # The throttled lane is terminal; only the two held lanes went out.
         self.assertEqual(len(client.dispatches), 3)
+
+    def test_a_turn_the_budget_holds_back_unsent_also_stops_the_wave(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "AB"]
+        client = LaneClient(lanes, throttle_first=1, throttle_code="m365_throttle_hold")
+        result = self.launch(wave, client, max_concurrent=1)
+        self.assertEqual(
+            [lane["status"] for lane in result["lanes"]], ["not_started", "held"]
+        )
+        self.assertTrue(result["throttled"])
+        self.assertIn("Not sent", result["lanes"][0]["reason"])
 
     def test_a_wave_that_delivered_nothing_runs_its_phase_again(self):
         wave = self.open_wave("draft")

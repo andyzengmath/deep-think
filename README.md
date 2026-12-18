@@ -143,8 +143,9 @@ Every command also takes `--root` and `--project`; the
   account offers it, or else Opus 5.5 on the runtime. Every runtime run
   spends Copilot credits: about 41 for a five-line proof.
 - **A throttle stops the wave.** Up to four lanes run at once, sharing the
-  account's turn budget. If M365 still throttles one, no further lanes
-  start; running `launch-wave` again later sends only the held ones.
+  account's turn budget. If M365 throttles one anyway, or the budget holds
+  one back, no further lanes start; running `launch-wave` again later sends
+  only the held ones.
 - **Reviews cross families.** Two or more reviews of one candidate must come
   from two model families. Agreement between lanes is not proof.
 
