@@ -324,18 +324,18 @@ const SCENARIOS = [
   { id: "lost", name: "Lost receipt", role: "construction", steps: [
     PREPARE_STEP,
     { at: "run", tone: "warn", title: "The receipt never arrives.", rule: "A timeout says nothing about whether the run started.",
-      text: { native: "The worker started, but the caller lost the ID it returned.", m365: "The local call timed out. Did M365 answer?" },
-      cmd: { native: "host: run one gpt-6.3-astra worker on packet.md", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365" },
+      text: { native: "The worker started, but the caller lost the ID it returned.", m365: "The local call timed out, and Chat prints its reply only at the end. Did M365 answer? This thread was saved to the Copilot history, so it can be checked." },
+      cmd: { native: "host: run one gpt-6.3-astra worker on packet.md", m365: "python deep_think.py m365 launch " + REQ + " --authorize-m365 --accept-chat-env M365_SAVE_HISTORY" },
       files: { native: [], m365: ["intent.json", "attempt.json"] }, state: { delivery: ["Unknown", "warn"] } },
     { at: "run", tone: "warn", title: "Don't launch again.", rule: { native: "A pending request blocks this action and any non-independent one.", m365: "One pending request blocks new preparation in this project." },
       text: { native: "Unknown isn't safe to retry: a second call could duplicate paid work. Preparing this action again is refused while the request is pending.", m365: "Unknown isn't safe to retry: a second call could duplicate paid work. New preparation is refused while this request is pending." },
       cmd: { native: "python deep_think.py status --root ROOT --project SLUG   # prepared_or_launch_unknown", m365: "python deep_think.py m365 status --root ROOT --project SLUG   # launch unknown" },
       files: { native: [], m365: [] }, state: { delivery: ["Unknown · guarded", "warn"] } },
     { at: "bind", tone: "ok", title: "Reconcile the original.", rule: "An ambiguous match stays unknown.",
-      text: { native: "Find the one matching run in the host's history, then attach its ID. An ambiguous match stays unknown.", m365: "Bind operator evidence that names this exact request and packet." },
-      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 reconcile " + REQ + " --evidence-file evidence.json --reason \"matched in M365 history\"" },
+      text: { native: "Find the one matching run in the host's history, then attach its ID. An ambiguous match stays unknown.", m365: "Bind evidence from the saved thread: it names this exact request and packet and carries the reply." },
+      cmd: { native: "python deep_think.py attach " + REQ + " --agent-id uniform-bound-r12", m365: "python deep_think.py m365 reconcile " + REQ + " --evidence-file evidence.json --reason \"matched in saved Copilot history\"" },
       files: { native: ["launch.json"], m365: ["private/reconciliation.json", "launch.json"] }, state: { delivery: ["Launched", ""] } },
-    DELIVER_STEP
+    Object.assign({}, DELIVER_STEP, { text: { native: DELIVER_STEP.text.native, m365: "Archive the reply the evidence carries, only if its delivery report names this packet. No second model call." } })
   ] },
   { id: "context", name: "Context lost", role: "construction", steps: [
     PREPARE_STEP,
@@ -400,8 +400,9 @@ function snippet(name, backend, scenario) {
     case "wire.md": return "The exact bytes M365 receives: one dispatch-metadata\nline (request ID, packet sha256), then packet.md,\nsent with --verbatim-stdin so whitespace and line\nendings can't change.";
     case "sources/S0001.txt": return !audit ? "proof.md, frozen byte for byte\nsha256 52d1e8a3…" : backend === "m365" ? premises : candidate;
     case "sources/S0002.txt": return backend === "m365" ? candidate : premises;
-    case "intent.json": return J({ request_id: RID, local_invocation_id: "c8d2f6a1-…", authorized_calls: 1, wire_sha256: "b1c07d9e…",
-      args: ["generate", "--backend", "chat", "-m", "gpt-6.3-astra", "--effort", "max", "--strict-selection", "--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"] });
+    case "intent.json": return J(Object.assign({ request_id: RID, local_invocation_id: "c8d2f6a1-…", authorized_calls: 1, wire_sha256: "b1c07d9e…",
+      args: ["generate", "--backend", "chat", "-m", "gpt-6.3-astra", "--effort", "max", "--strict-selection", "--stdin", "--verbatim-stdin", "-o", "json", "--agent-mode"] },
+      scenario.id === "lost" ? { chat_env: { M365_SAVE_HISTORY: "1" } } : {}));
     case "attempt.json": return J(scenario.id === "lost"
       ? { request_id: RID, local_outcome: "timeout", exit_code: null }
       : { request_id: RID, local_outcome: "returned", exit_code: 0 });
@@ -409,9 +410,10 @@ function snippet(name, backend, scenario) {
       ? J({ request_id: RID, packet_sha256: "3e9a41c0…", agent_id: agent })
       : J(Object.assign({ request_id: RID, backend: "chat", agent_id: null, message_id: null },
           scenario.id === "lost"
-            ? { reported_model: null, reported_effort: null, reconciliation_reason: "matched in M365 history", identity_provenance: "operator-bound service evidence; not model self-identification" }
+            ? { reported_model: null, reported_effort: null, reconciliation_reason: "matched in saved Copilot history", identity_provenance: "operator-bound service evidence; not model self-identification" }
             : { reported_model: "gpt-6.3-astra", reported_effort: "max", settings_provenance: "CLI requested/effective settings; not provider telemetry" }));
-    case "private/reconciliation.json": return J({ request_id: RID, packet_sha256: "3e9a41c0…", source: "operator export of the original M365 reply" });
+    case "private/reconciliation.json": return J({ request_id: RID, packet_sha256: "3e9a41c0…",
+      text: "# Deep Think Result\n…\n## Delivery report\n```json\n{ \"request_id\": \"" + RID + "\", \"packet_sha256\": \"3e9a41c0…\", … }\n```", finish_reason: "stop" });
     case "answer.md": return audit
       ? "# Deep Think Result\nA review, not an accepted theorem.\n\nSCOPE-1 (no defects): compactness applies as stated.\nSCOPE-2 (defects): the limit is taken before uniformity\nis shown. Location: step 4.\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }"
       : "# Deep Think Result\nA candidate, not an accepted theorem.\n\nClaim: sup over t of osc u(t) is at most C(λ).\nProof: ...\n\n## Delivery report\n{ \"read_complete\": true, \"context_loss\": false, ... }";
@@ -423,7 +425,8 @@ function snippet(name, backend, scenario) {
     case "completion.json": return backend === "native"
       ? J({ request_id: RID, agent_id: agent, status: "delivered", mathematical_acceptance: "not_assessed",
           observed_model: null, observed_effort: null, usage: null, context_evidence: "worker/operator attestation; not independent runtime telemetry" })
-      : J({ request_id: RID, status: "delivered", requested: { model: "gpt-6.3-astra", reasoning_effort: "max" }, observed_model: null, observed_effort: null, mathematical_acceptance: "not_assessed" });
+      : J(Object.assign({ request_id: RID, status: "delivered", requested: { model: "gpt-6.3-astra", reasoning_effort: "max" }, observed_model: null, observed_effort: null, mathematical_acceptance: "not_assessed" },
+          scenario.id === "lost" ? { evidence: "private/reconciliation.json", reply_provenance: "operator-bound reconciliation evidence; not a CLI capture" } : {}));
     case "failure.json": return backend === "native"
       ? J({ request_id: RID, outcome: "context_lost", reason: "lost part of S0001", agent_id: agent, evidence_sha256: "e3b4c2d1…", mathematical_verdict: null })
       : J({ request_id: RID, status: "context_lost", reason: "Worker reported context loss; no mathematical verdict.", evidence: "private/launch.stdout", mathematical_verdict: null });

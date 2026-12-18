@@ -79,6 +79,7 @@ class Client:
         finish_reason="stop",
         on_models=None,
         launch_error=None,
+        launch_timeout=False,
     ):
         self.request = request
         self.lost = lost
@@ -88,6 +89,7 @@ class Client:
         self.finish_reason = finish_reason
         self.on_models = on_models
         self.launch_error = launch_error
+        self.launch_timeout = launch_timeout
         self.catalog = catalog()
         self.usage = {
             "commands": [
@@ -123,6 +125,9 @@ class Client:
     def call(self, args, *, input_data=None):
         self.calls.append((list(args), input_data))
         returncode = 0
+        if self.launch_timeout and args[0] == "generate":
+            # Killed at the local timeout: a Chat reply is printed only when the turn ends.
+            raise subprocess.TimeoutExpired(args, 1800, output=b"", stderr=b"")
         if self.launch_error and (
             args[0] == "generate" or args[:2] == ["agent", "run"]
         ):
@@ -789,6 +794,17 @@ class M365Tests(unittest.TestCase):
         os.environ["M365_WORK_IQ"] = ""
         self.assertEqual(m365._chat_env(["M365_WORK_IQ"]), {"M365_WORK_IQ": ""})
 
+    def test_a_saved_history_needs_acceptance_only_for_the_value_the_cli_reads(self):
+        for value in ("", "0", "true", " 1"):
+            os.environ["M365_SAVE_HISTORY"] = value
+            self.assertEqual(m365._chat_env([]), {})
+        os.environ["M365_SAVE_HISTORY"] = "1"
+        with self.assertRaisesRegex(m365.M365ResearchError, "M365_SAVE_HISTORY"):
+            m365._chat_env([])
+        self.assertEqual(
+            m365._chat_env(["M365_SAVE_HISTORY"]), {"M365_SAVE_HISTORY": "1"}
+        )
+
     def test_a_proxy_url_is_recorded_without_credentials_or_refused(self):
         os.environ["M365_COPILOT_API_PROXY"] = (
             "https://user:secret@proxy.example:4143/v1?key=abc#x"
@@ -960,6 +976,99 @@ class M365Tests(unittest.TestCase):
             client=client,
         )
         self.assertEqual(result["status"], "delivered")
+        self.assertEqual(len(client.dispatches), 1)
+
+    def lose_chat_receipt(self, request, **evidence_fields):
+        client = Client(request, launch_timeout=True)
+        with self.assertRaisesRegex(m365.M365ResearchError, "timed out"):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=request["request_id"],
+                authorized=True,
+                client=client,
+            )
+        evidence = self.root / "evidence.json"
+        evidence.write_text(
+            json.dumps(
+                {
+                    "request_id": request["request_id"],
+                    "packet_sha256": request["packet_sha256"],
+                    **evidence_fields,
+                }
+            ),
+            encoding="utf-8",
+        )
+        m365.reconcile(
+            root=self.root,
+            project=self.project,
+            request_id=request["request_id"],
+            evidence_file=evidence,
+            reason="The reply in the saved Copilot thread names this request and packet.",
+        )
+        return client
+
+    def test_a_lost_chat_receipt_is_collected_from_evidence_carrying_the_reply(self):
+        first = self.prepare(role="landscape")
+        reply = Client(first).delivery()
+        client = self.lose_chat_receipt(
+            first,
+            text=reply,
+            finish_reason="stop",
+            usage={"prompt_tokens": 200, "completion_tokens": 50},
+        )
+        result = m365.collect(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            client=client,
+        )
+        self.assertEqual(result["status"], "delivered")
+        self.assertEqual(result["evidence"], "private/reconciliation.json")
+        self.assertIn("not a CLI capture", result["reply_provenance"])
+        self.assertIsNone(result["usage"]["input_tokens"])
+        self.assertEqual(
+            (Path(first["request_dir"]) / "answer.md").read_bytes(),
+            reply.encode("utf-8"),
+        )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "delivered",
+        )
+        self.assertEqual(len(client.dispatches), 1)
+
+    def test_a_recovered_chat_reply_must_name_this_packet(self):
+        first = self.prepare(role="landscape")
+        reply = Client({**first, "packet_sha256": "0" * 64}).delivery()
+        client = self.lose_chat_receipt(first, text=reply, finish_reason="stop")
+        result = m365.collect(
+            root=self.root,
+            project=self.project,
+            request_id=first["request_id"],
+            client=client,
+        )
+        self.assertEqual(result["status"], "incomplete_delivery")
+        self.assertEqual(result["evidence"], "private/reconciliation.json")
+        self.assertFalse((Path(first["request_dir"]) / "answer.md").exists())
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "incomplete_delivery",
+        )
+
+    def test_a_chat_reconciled_without_its_reply_says_how_to_close_it(self):
+        first = self.prepare(role="landscape")
+        client = self.lose_chat_receipt(first)
+        with self.assertRaisesRegex(m365.M365ResearchError, "record-failure"):
+            m365.collect(
+                root=self.root,
+                project=self.project,
+                request_id=first["request_id"],
+                client=client,
+            )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "launched",
+        )
         self.assertEqual(len(client.dispatches), 1)
 
     def test_context_loss_is_preserved_as_operational_failure_not_a_math_verdict(self):

@@ -81,8 +81,10 @@ served: `M365_SCENARIO` and `M365_LICENSE_TYPE` (the scenario, and so the
 model: GPT-6.3 Astra doesn't reason on the included one), `M365_TRANSPORT` and
 `M365_WORK_IQ` (StreamHub, whose Work IQ searches the user's own files),
 `M365_TURN_CHUNK_BYTES` and `M365_MAX_TURN_PARTS` (whether a long packet goes
-whole), and `M365_COPILOT_API_PROXY` (another proxy, whose version decides
-whether `--effort` reaches the model at all). A Chat launch refuses before its
+whole), `M365_COPILOT_API_PROXY` (another proxy, whose version decides
+whether `--effort` reaches the model at all), and `M365_SAVE_HISTORY=1` (the
+thread stays in the user's Copilot history; untested, Copilot's memory may
+then personalize it). A Chat launch refuses before its
 intent while any of them is set to other than the CLI's default; an empty
 value counts as set where the CLI reads it so (`M365_TURN_CHUNK_BYTES=` still
 splits the packet). `--accept-chat-env NAME` accepts one, and the intent
@@ -148,7 +150,8 @@ requests use `agent run --background`; the actual task and original message
 IDs are bound in `launch.json`. The local UUID is never a service ID.
 Chat is synchronous and exposes no retrievable task/message IDs; both remain
 null. `collect` reads the original runtime message with `--message-id`, or
-archives the already returned Chat result without another inference.
+archives the already returned Chat result, or the Chat reply its bound
+reconciliation evidence carries, without another inference.
 
 On Windows, the dispatcher uses Node with the installed
 `~\.local\share\m365-copilot-api\launch.mjs`, bypassing PowerShell shims that
@@ -266,11 +269,26 @@ publishable path; `.gitignore` is not a privacy audit.
 
 A timeout or missing receipt leaves launch unknown, never safe to retry.
 `m365 reconcile` can recover a complete preserved launch response without
-inference. Otherwise provide `--evidence-file` with the exact request UUID,
-packet hash, actual `id` and `message_id`, plus `--reason` documenting the
-operator's source binding. Ambiguous matches remain unknown.
+inference. Otherwise provide `--evidence-file` with the exact request UUID and
+packet hash, plus `--reason` documenting the operator's source binding. For a
+runtime run the evidence names the actual `id` and `message_id`, and `collect`
+reads that message. A Chat turn has neither, and the CLI prints its reply only
+when the turn ends, so a launch that timed out or broke off leaves none on
+disk: the evidence can carry the reply instead, as `text` with its
+`finish_reason`, the fields `generate -o json` prints. `collect` admits that
+reply only if its own delivery report names this request and packet hash,
+which only the transmitted packet carried, and records it as operator
+evidence, not a CLI capture. Ambiguous matches remain unknown.
 `record-failure` needs an evidenced terminal outcome; it does not cancel work.
 Local format/decoding/display failures are not permission for a new model call.
+
+A Chat thread is temporary by default and never appears in the Copilot
+history, so its reply can be recovered there only if the launch ran with
+`M365_SAVE_HISTORY=1` accepted. A local timeout (`--timeout-seconds`, default
+1800) ends the CLI and its unprinted reply, so give a long max-effort Chat turn
+more. With no reply to recover, close the request with `record-failure
+--outcome incomplete_delivery` and prepare a new one; recovered text can go
+into it as a `--source`, never as a delivery.
 
 After archiving a bound terminal result, `m365 cleanup --authorize-cleanup`
 can delete only that owned runtime task and request its files' deletion.

@@ -26,9 +26,10 @@ FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
 # is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
 # doesn't reason on the included scenario); the transport, and StreamHub's Work IQ
 # search of the user's own files; whether a long packet goes whole or in parts the
-# model works from a summary of; and the proxy that serves it at all. Each lists the
-# values that change nothing (trimmed, lower case); any other value, an empty one
-# included, does, as the CLI reads it. The runtime route reads none of them.
+# model works from a summary of; the proxy that serves it at all; and whether the
+# thread stays in the user's history. Each lists the values that change nothing
+# (trimmed, lower case); any other value, an empty one included, does, as the CLI
+# reads it. The runtime route reads none of them.
 CHAT_ROUTING_ENV = {
     "M365_SCENARIO": (),
     "M365_LICENSE_TYPE": (),
@@ -37,6 +38,10 @@ CHAT_ROUTING_ENV = {
     "M365_TURN_CHUNK_BYTES": (),
     "M365_MAX_TURN_PARTS": (),
     "M365_COPILOT_API_PROXY": ("",),
+    # Only the exact value 1 keeps the thread in the user's Copilot history, where
+    # its reply can be found after a lost receipt; untested, it may also let
+    # Copilot's memory personalize the turn. Every other value changes nothing.
+    "M365_SAVE_HISTORY": (),
 }
 NEXT_ROLE = {
     "landscape": "construction",
@@ -243,6 +248,8 @@ def _chat_env(accepted):
         raw = os.environ.get(name)
         if raw is None or raw.strip().lower() in harmless:
             continue
+        if name == "M365_SAVE_HISTORY" and raw != "1":
+            continue
         present[name] = (
             _proxy_on_record(raw.strip()) if name == "M365_COPILOT_API_PROXY" else raw
         )
@@ -252,7 +259,8 @@ def _chat_env(accepted):
             "Set in this environment: "
             + ", ".join(refused)
             + ". Each changes the scenario, transport, parts or proxy that serve a Chat "
-            "turn. Unset it for this launch, or accept it with --accept-chat-env NAME; "
+            "turn, or keeps it in the user's Copilot history. Unset it for this launch, "
+            "or accept it with --accept-chat-env NAME; "
             "accepted values are recorded in the intent."
         )
     return present
@@ -508,7 +516,8 @@ def _rows(base, project):
 def _checked_evidence(folder, receipt):
     evidence = receipt["evidence"]
     if not re.fullmatch(
-        r"private/(?:launch|collect-[0-9]+)\.(?:stdout|stderr)", evidence
+        r"private/(?:(?:launch|collect-[0-9]+)\.(?:stdout|stderr)|reconciliation\.json)",
+        evidence,
     ):
         raise M365ResearchError("Invalid evidence path.")
     records._checked_bytes(folder / Path(evidence), receipt["evidence_sha256"])
@@ -1110,6 +1119,28 @@ def _metric(value, *, integer=False):
     return value
 
 
+def _chat_reply(folder, invocation):
+    """The Chat reply on record: the CLI's own, else one the reconciliation evidence carries."""
+    stdout = (folder / "private" / "launch.stdout").read_bytes()
+    try:
+        return _decode(stdout, "Archived Chat response"), "private/launch.stdout"
+    except M365ResearchError:
+        if not invocation.get("reconciliation_sha256"):
+            raise
+    # The CLI prints a Chat reply only when the turn ends, so a lost receipt left
+    # none on disk; the operator's evidence may carry it, as `generate -o json` does.
+    response = _decode(
+        (folder / "private" / "reconciliation.json").read_bytes(),
+        "Bound Chat reconciliation evidence",
+    )
+    if "text" not in response:
+        raise M365ResearchError(
+            "No Chat reply is on record: the launch was reconciled without one. "
+            "Record its evidenced outcome with record-failure; never relaunch it."
+        )
+    return response, "private/reconciliation.json"
+
+
 def collect(*, root, project, request_id, wait=False, client=None):
     folder = _folder(root, project, request_id)
     with (
@@ -1125,11 +1156,7 @@ def collect(*, root, project, request_id, wait=False, client=None):
             )
         request, invocation = row["request"], row["launch"]
         if invocation["backend"] == "chat":
-            response = _decode(
-                (folder / "private" / "launch.stdout").read_bytes(),
-                "Archived Chat response",
-            )
-            evidence = "private/launch.stdout"
+            response, evidence = _chat_reply(folder, invocation)
             finish_reason = response.get("finish_reason")
             if not isinstance(finish_reason, str) or finish_reason not in {
                 "stop",
@@ -1234,7 +1261,13 @@ def collect(*, root, project, request_id, wait=False, client=None):
                 "Service-reported model/effort mismatch.",
                 evidence,
             )
-        usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+        # Usage in operator evidence isn't the CLI's report; unknown usage stays null.
+        usage = (
+            response.get("usage")
+            if isinstance(response.get("usage"), dict)
+            and evidence != "private/reconciliation.json"
+            else {}
+        )
         credits = (
             _metric(response.get("credits"))
             if invocation["backend"] != "chat"
@@ -1270,6 +1303,10 @@ def collect(*, root, project, request_id, wait=False, client=None):
             "evidence": evidence,
             "evidence_sha256": records._digest((folder / Path(evidence)).read_bytes()),
         }
+        if evidence == "private/reconciliation.json":
+            receipt["reply_provenance"] = (
+                "operator-bound reconciliation evidence; not a CLI capture"
+            )
         records._write_once(folder / "answer.md", text.encode("utf-8"))
         records._write_once(
             folder / "delivery.json", records._json(report).encode("utf-8")
