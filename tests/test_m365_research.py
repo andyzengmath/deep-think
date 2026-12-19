@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 import re
@@ -1401,6 +1402,106 @@ class M365Tests(unittest.TestCase):
             )
         self.assertFalse((Path(first["request_dir"]) / "cleanup.json").exists())
 
+    def evidence(self, text="M365 refused before sending: sign-in required."):
+        path = self.root / "m365-error.txt"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_signed_out_m365_sends_nothing_and_hands_the_request_to_native(self):
+        request = self.prepare()
+
+        class SignedOut(Client):
+            def call(self, args, *, input_data=None):
+                if args[0] == "models":
+                    self.calls.append((list(args), input_data))
+                    error = {
+                        "error": "Sign in to M365 Copilot again.",
+                        "kind": "auth",
+                        "exit_code": 3,
+                    }
+                    return subprocess.CompletedProcess(
+                        args, 3, b"", json.dumps(error).encode("utf-8")
+                    )
+                return super().call(args, input_data=input_data)
+
+        client = SignedOut(request)
+        with self.assertRaisesRegex(
+            m365.M365ResearchError, r"unavailable \(auth, exit 3\).*Nothing was sent"
+        ):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=request["request_id"],
+                authorized=True,
+                client=client,
+            )
+        self.assertEqual(client.dispatches, [])
+        output = io.StringIO()
+        code = m365.main(
+            [
+                "fallback",
+                "--root",
+                str(self.root),
+                "--project",
+                self.project,
+                "--request",
+                request["request_id"],
+                "--reason",
+                "M365 sign-in expired.",
+                "--evidence-file",
+                str(self.evidence()),
+            ],
+            stdout=output,
+        )
+        handed = json.loads(output.getvalue())
+        self.assertEqual(
+            (
+                code,
+                handed["profile"],
+                handed["closed_not_started"],
+                [lane["role"] for lane in handed["run_natively"]],
+            ),
+            (0, "ultra", [request["request_id"]], ["construction"]),
+        )
+        self.assertEqual(
+            m365.status(root=self.root, project=self.project)["requests"][0]["status"],
+            "not_started",
+        )
+        # The M365 records don't block the action from using M365 again later.
+        self.prepare(prompt="The same step, once M365 is signed in again.")
+
+    def test_fallback_never_reruns_delivered_or_possibly_running_work(self):
+        delivered = self.prepare()
+        self.deliver(delivered)
+        unknown = self.prepare(action_id="other-step")
+        with self.assertRaises(m365.M365ResearchError):
+            m365.launch(
+                root=self.root,
+                project=self.project,
+                request_id=unknown["request_id"],
+                authorized=True,
+                client=Client(unknown, malformed=True),
+            )
+        for request, message in ((delivered, "assess"), (unknown, "launch_unknown")):
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(m365.M365ResearchError, message),
+            ):
+                m365.fallback(
+                    root=self.root,
+                    project=self.project,
+                    request_id=request["request_id"],
+                    reason="M365 failed.",
+                    evidence_file=self.evidence(),
+                )
+        self.assertEqual(
+            [
+                row["status"]
+                for row in m365.status(root=self.root, project=self.project)["requests"]
+            ],
+            ["delivered", "launch_unknown"],
+        )
+
 
 class M365WaveTests(unittest.TestCase):
     def setUp(self):
@@ -1777,6 +1878,78 @@ class M365WaveTests(unittest.TestCase):
             client=client,
         )
         self.assertEqual(collected["status"], "delivered")
+
+    def fallback(self, wave):
+        evidence = self.root / "m365-error.txt"
+        evidence.write_text("M365 throttled this account.", encoding="utf-8")
+        return m365.fallback(
+            root=self.root,
+            project=self.project,
+            wave_id=wave["wave_id"],
+            reason="M365 is throttled; continue natively.",
+            evidence_file=evidence,
+        )
+
+    def test_a_throttled_wave_hands_its_unsent_lanes_to_native(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "ABC"]
+        self.launch(wave, LaneClient(lanes, throttle_first=1), max_concurrent=1)
+        handed = self.fallback(wave)
+        ids = [lane["request_id"] for lane in lanes]
+        self.assertEqual(
+            (
+                handed["closed_not_started"],
+                [lane["request_id"] for lane in handed["run_natively"]],
+                handed["calls_made"],
+            ),
+            (ids[1:], ids, 1),
+        )
+        self.open_wave("draft")
+
+    def test_a_lane_that_may_be_running_keeps_its_wave_on_m365(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "AB"]
+        self.launch(wave, LaneClient(lanes))
+        with self.assertRaisesRegex(m365.M365ResearchError, "launched"):
+            self.fallback(wave)
+        statuses = m365.status(root=self.root, project=self.project)["waves"][0]
+        self.assertEqual(
+            [lane["status"] for lane in statuses["lanes"]], ["launched", "launched"]
+        )
+
+    def test_native_workers_of_the_action_count_toward_the_wave_ceiling(self):
+        wave = self.open_wave("draft")
+        lanes = [self.lane(wave, prompt=f"Strategy {name}.") for name in "AB"]
+        earlier = m365.records.prepare(
+            root=self.root,
+            project=self.project,
+            catalog={
+                "host": "test-host",
+                "source": "Test host catalog",
+                "observed_at": "2026-12-18T00:00:00Z",
+                "models": [
+                    {
+                        "id": "gpt-6.3-astra",
+                        "reasoning_efforts": ["max"],
+                        "context_tiers": ["default"],
+                    }
+                ],
+            },
+            prompt="An earlier native attempt at the same action.",
+            action_id="root-bridge",
+            sources=[self.source],
+        )
+        m365.records.attach(
+            root=self.root,
+            project=self.project,
+            request_id=earlier["request_id"],
+            agent_id="native-agent-1",
+        )
+        client = LaneClient(lanes)
+        with self.assertRaisesRegex(m365.M365ResearchError, "call 3"):
+            self.launch(wave, client, max_calls=2)
+        self.assertEqual(client.calls, [])
+        self.launch(wave, client, max_calls=3)
 
 
 class M365CliTests(unittest.TestCase):

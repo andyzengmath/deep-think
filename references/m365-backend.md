@@ -2,8 +2,10 @@
 
 Use this backend only when the user authorizes Microsoft 365 execution.
 It invokes the already installed `m365-copilot-api` using its existing login.
-Native execution remains the default. No Azure fallback, account changes,
-nested workers, or automatic model loops are introduced.
+Native execution is the built-in default, and M365's fallback when it can't
+start the work ([When M365 can't run](#when-m365-cant-run)). No Azure
+fallback, account changes, nested workers, or automatic model loops are
+introduced.
 
 ## Capabilities and profiles
 
@@ -160,7 +162,7 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
 **What `launch-wave` checks first:**
 
 - It requires `--authorize-m365` and `--max-calls`. The ceiling counts every
-  M365 call already made for the action, plus this wave.
+  call already made for the action, including native workers, plus this wave.
 - `--daily-limit` (default 150) counts the calls this root started in the
   last 24 hours. M365 throttled one account after about 190 new conversations
   in a day.
@@ -185,7 +187,8 @@ python "<skill-dir>\scripts\deep_think.py" m365 collect-wave --wave "<wave-uuid>
   `not_started`, and no further lanes start.
 - Lanes that were never sent stay prepared and are reported `held`, with the
   error if a local failure stopped one before its intent was written. Running
-  `launch-wave` again later sends only those.
+  `launch-wave` again later sends only those; `m365 fallback --wave` hands
+  them to native instead (below).
 - A lane whose outcome is unknown needs `reconcile`, never a rerun.
   `launch-wave` exits 1 when any lane is unknown or reports an error.
 - After a wave is launched, its lanes are fixed; open a new wave instead. To
@@ -381,6 +384,28 @@ can delete only that owned runtime task and request its files' deletion.
 An exact already-missing response is archived without another deletion.
 Chat has no task cleanup ID; none is invented. Preserve local packets,
 answers, failures, and assessments. Never delete unknown/unarchived work.
+
+## When M365 can't run
+
+M365 falls back to native, never the other way round and never to Azure.
+When `diagnose` fails before any request exists, for example on an expired
+sign-in, its error says nothing was sent: prepare the action natively. When
+a prepared request or wave can't be sent, hand it over:
+
+```powershell
+python "<skill-dir>\scripts\deep_think.py" m365 fallback --wave "<wave-uuid>" `
+  --root "C:\research\deep-think-transcripts" --project "project-slug" `
+  --reason "M365 sign-in expired." --evidence-file "m365-error.txt"
+```
+
+`fallback` takes `--request` or `--wave`. It closes each request M365 never
+sent as `not_started`, with the evidence; keeps delivered lanes; and lists
+the roles to run natively, with the same profile. Throttled and failed
+requests are listed too. It refuses, closing nothing, while any request is
+`launch_unknown` or `launched`: collect or reconcile those first. A single
+delivered request needs assessment, not a rerun. The native requests then
+carry `--fallback-note`, and the action's call ceiling still counts the M365
+calls already made.
 
 ## Workflow provenance
 

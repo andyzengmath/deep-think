@@ -91,7 +91,7 @@ class M365Client:
                     os.name == "nt" and executable.endswith((".ps1", ".cmd", ".bat"))
                 ):
                     raise M365ResearchError(
-                        "No stdin-safe M365 CLI found. Supply --launcher with the installed launch.mjs."
+                        "No stdin-safe M365 CLI found. Supply --launcher with the installed launch.mjs, or run this action natively: nothing was sent."
                     )
                 command = [executable]
         self.command = list(command)
@@ -181,9 +181,26 @@ def _catalog(catalog):
     return runtime["models"], chat["models"]
 
 
+def _unavailable(result):
+    """Why the CLI couldn't serve M365 at all; nothing was sent."""
+    try:
+        error = _decode(result.stderr, "CLI error")
+    except M365ResearchError:
+        error = {}
+    kind = error.get("kind") or "error"
+    detail = str(error.get("error") or "no details").rstrip(".")
+    return (
+        f"M365 is unavailable ({kind}, exit {result.returncode}): {detail}. "
+        "Nothing was sent. Run this action natively instead (SKILL.md, "
+        "'When M365 can't run'), or fix M365 and retry."
+    )
+
+
 def diagnose(*, client=None):
     client = client or M365Client()
     result = client.call(["models", "--live", "-o", "json", "--agent-mode"])
+    if result.returncode:
+        raise M365ResearchError(_unavailable(result))
     raw = _result(result, "Live M365 capability discovery")
     catalog = {
         "observed_at": records._now(),
@@ -924,7 +941,10 @@ def _failure(row, status, reason, evidence):
 
 
 def _cli_contract(client):
-    usage = _result(client.call(["--usage"]), "Installed M365 CLI contract")
+    result = client.call(["--usage"])
+    if result.returncode:
+        raise M365ResearchError(_unavailable(result))
+    usage = _result(result, "Installed M365 CLI contract")
     flags = {
         command.get("name"): {flag.get("name") for flag in command.get("flags", [])}
         for command in usage.get("commands", [])
@@ -1705,6 +1725,91 @@ def record_failure(*, root, project, request_id, outcome, reason, evidence_file)
         return _failure(row, outcome, reason, "private/collect-0000.stderr")
 
 
+# Outcomes after which M365 holds no live or pending work for a request.
+ENDED = {"not_started", "failed", "cancelled", "context_lost", "incomplete_delivery"}
+
+
+def fallback(*, root, project, reason, evidence_file, request_id=None, wave_id=None):
+    """Hand work M365 couldn't start to native; never while an outcome is unknown."""
+    if (request_id is None) == (wave_id is None):
+        raise M365ResearchError("Name one request or one wave.")
+    records._text(reason, "Fallback reason")
+    evidence = records._absolute_path(evidence_file).read_bytes()
+    records._text(evidence.decode("utf-8"), "Fallback evidence")
+    base = _base(root, project)
+    with records._lock(base):
+        wave = None
+        if wave_id is not None:
+            wave = _load_wave(base, project, wave_id)
+            rows = [
+                row
+                for row in _rows(base, project)
+                if row["request"].get("wave_id") == wave_id
+            ]
+            if not rows:
+                raise M365ResearchError("The wave has no lanes.")
+        else:
+            rows = [_load(_folder(root, project, request_id), project)]
+            if rows[0]["status"] in {"delivered", "assessed"}:
+                raise M365ResearchError(
+                    "This request was delivered; assess it instead of running it again."
+                )
+        # A launch that may have gone out can still deliver; running it again
+        # natively could duplicate the work.
+        live = [row for row in rows if row["status"] in {"launch_unknown", "launched"}]
+        if live:
+            raise M365ResearchError(
+                "Not safe to fall back yet: "
+                + ", ".join(
+                    f"{row['request']['request_id']} is {row['status']}" for row in live
+                )
+                + ". Collect or reconcile it first; nothing was closed."
+            )
+        closed = []
+        for row in rows:
+            if row["status"] == "prepared":
+                records._write_once(
+                    row["folder"] / "private" / "collect-0000.stderr", evidence
+                )
+                _failure(
+                    row,
+                    "not_started",
+                    f"Fell back to native before anything was sent: {reason}",
+                    "private/collect-0000.stderr",
+                )
+                closed.append(row["request"]["request_id"])
+    rerun = [
+        row
+        for row in rows
+        if row["request"]["request_id"] in closed or row["status"] in ENDED
+    ]
+    request = rows[0]["request"]
+    return {
+        "fallback": "native",
+        "profile": _profile(request["profile"]),
+        "action_id": request["action_id"],
+        "input_revision": request["input_revision"],
+        **({"wave_id": wave_id, "phase": wave["phase"]} if wave else {}),
+        "closed_not_started": closed,
+        "run_natively": [
+            {
+                "request_id": row["request"]["request_id"],
+                "role": row["request"]["role"],
+                "m365_model": row["request"]["selection"]["model"],
+            }
+            for row in rerun
+        ],
+        "kept": [
+            row["request"]["request_id"]
+            for row in rows
+            if row["status"] in {"delivered", "assessed"}
+        ],
+        "calls_made": sum(1 for row in rows if row["intent"]),
+        "mathematical_acceptance": "not_assessed",
+        "next": "Run these roles natively with the same profile (native ultra needs Claude Opus on this host; otherwise max), passing the reason as --fallback-note. The action's call ceiling still counts M365 calls already made.",
+    }
+
+
 def _wave_dir(base, wave_id):
     try:
         if str(uuid.UUID(wave_id)) != wave_id:
@@ -1747,6 +1852,16 @@ def _waves(base, project):
 def _throttle_env():
     """Lane processes share the account's turn budget; explicit settings win."""
     return {name: os.environ.get(name) or value for name, value in THROTTLE_ENV.items()}
+
+
+def _native_calls(root, project, action_id):
+    """Native workers this action already started count toward the same ceiling."""
+    native = records._project_dir(root, project) / "native"
+    return sum(
+        1
+        for row in records._requests(native, project)
+        if row["request"]["action_id"] == action_id and row["status"] != "not_started"
+    )
 
 
 def _recent_dispatches(root, hours=24):
@@ -1873,11 +1988,12 @@ def launch_wave(
             raise M365ResearchError(
                 "An M365 request outside this wave is pending; reconcile it first."
             )
+        # One ceiling per action, whichever backend made the calls.
         used = sum(
             1
             for row in rows
             if row["request"]["action_id"] == wave["action_id"] and row["intent"]
-        )
+        ) + _native_calls(root, project, wave["action_id"])
         if used + len(ready) > max_calls:
             raise M365ResearchError(
                 f"This would be call {used + len(ready)} for action {wave['action_id']}, over --max-calls {max_calls}."
@@ -2163,6 +2279,15 @@ def _parser():
     failed.add_argument("--outcome", required=True)
     failed.add_argument("--reason", required=True)
     failed.add_argument("--evidence-file", type=Path, required=True)
+    fell = commands.add_parser(
+        "fallback",
+        help="Close what M365 never sent so native can run it; refuses while an outcome is unknown.",
+    )
+    target = fell.add_mutually_exclusive_group(required=True)
+    target.add_argument("--request", dest="request_id")
+    target.add_argument("--wave", dest="wave_id")
+    fell.add_argument("--reason", required=True)
+    fell.add_argument("--evidence-file", type=Path, required=True)
     for command in (
         prepared,
         opened,
@@ -2175,6 +2300,7 @@ def _parser():
         inspected,
         cleaned,
         failed,
+        fell,
     ):
         command.add_argument("--root", type=Path, required=True)
         command.add_argument("--project", required=True)
@@ -2237,6 +2363,7 @@ def main(argv=None, *, stdout=None, stderr=None):
             "launch-wave": launch_wave,
             "collect-wave": collect_wave,
             "record-failure": record_failure,
+            "fallback": fallback,
         }[command]
         result = operation(**args)
         if output:

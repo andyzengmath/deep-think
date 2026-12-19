@@ -489,6 +489,19 @@ def _waves(native, project):
     return sorted(waves, key=lambda wave: wave["created_at"])
 
 
+def _m365_calls(project_dir, action_id):
+    """Calls this action already made on M365 count toward the same ceiling."""
+    count = 0
+    for intent in (project_dir / "m365" / "requests").glob("*/intent.json"):
+        try:
+            action = _read_record(intent.parent / "request.json").get("action_id")
+        except (NativeResearchError, OSError):
+            action = None
+        # An unreadable request still counts: the ceiling errs toward fewer calls.
+        count += action is None or action == action_id
+    return count
+
+
 def _check_review_families(lanes):
     """Two or more reviews of one candidate span two model families."""
     reviews = {}
@@ -534,6 +547,7 @@ def prepare(
     profile="max",
     candidate_file=None,
     wave_id=None,
+    fallback_note=None,
     context_mode="continue",
     context_note=None,
     migration_note=None,
@@ -543,6 +557,8 @@ def prepare(
     selection = select_model(catalog, model_id, profile=profile, role=role)
     _text(prompt, "Prompt")
     _text(action_id, "Action ID")
+    if fallback_note is not None:
+        _text(fallback_note, "Fallback note")
     if context_mode not in {"continue", "independent", "checkpoint"}:
         raise NativeResearchError("Unknown context mode.")
     candidate = _absolute_path(candidate_file, strict=True) if candidate_file else None
@@ -675,6 +691,8 @@ def prepare(
             "role": role,
             "profile": profile,
             **({"wave_id": wave_id} if wave_id is not None else {}),
+            # Why this runs natively when another backend was chosen.
+            **({"fallback_note": fallback_note} if fallback_note is not None else {}),
             "candidate_sha256": candidate_sha,
             "selection": selection,
             "catalog": catalog,
@@ -886,8 +904,19 @@ def record_failure(*, root, project, request_id, outcome, reason, evidence_file)
     return receipt
 
 
-def wave_open(*, root, project, action_id, phase, input_revision=None, note=None):
+def wave_open(
+    *,
+    root,
+    project,
+    action_id,
+    phase,
+    input_revision=None,
+    note=None,
+    fallback_note=None,
+):
     _text(action_id, "Action ID")
+    if fallback_note is not None:
+        _text(fallback_note, "Fallback note")
     if phase not in WAVE_PHASES:
         raise NativeResearchError("Unknown wave phase.")
     if input_revision is not None and (
@@ -914,6 +943,7 @@ def wave_open(*, root, project, action_id, phase, input_revision=None, note=None
             "profile": "ultra",
             "phase": phase,
             "note": note,
+            **({"fallback_note": fallback_note} if fallback_note is not None else {}),
         }
         directory = _wave_dir(native, wave_id)
         directory.mkdir(parents=True)
@@ -944,13 +974,14 @@ def freeze_wave(*, root, project, wave_id, max_calls):
             ]
             if not ready:
                 raise NativeResearchError("The wave has no prepared lanes.")
+            # One ceiling per action, whichever backend made the calls.
             used = sum(
                 1
                 for row in records
                 if row["request"]["action_id"] == wave["action_id"]
                 and row["request"].get("wave_id") != wave_id
                 and row["status"] != "not_started"
-            )
+            ) + _m365_calls(native.parent, wave["action_id"])
             if used + len(ready) > max_calls:
                 raise NativeResearchError(
                     f"This would be call {used + len(ready)} for action {wave['action_id']}, over --max-calls {max_calls}."
@@ -1028,6 +1059,7 @@ def status(*, root, project):
                 "action_id": row["request"]["action_id"],
                 "profile": row["request"].get("profile", "max"),
                 "wave_id": row["request"].get("wave_id"),
+                "fallback_note": row["request"].get("fallback_note"),
                 "status": row["status"],
                 "selection": row["request"]["selection"],
                 "agent_id": row["launch"]["agent_id"] if row["launch"] else None,
@@ -1074,6 +1106,10 @@ def _parser():
         "--wave", dest="wave_id", help="Add this lane to an open ultra wave."
     )
     prepare_parser.add_argument(
+        "--fallback-note",
+        help="Why this runs natively when M365 was chosen but couldn't start it.",
+    )
+    prepare_parser.add_argument(
         "--context-mode",
         choices=("continue", "independent", "checkpoint"),
         default="continue",
@@ -1089,6 +1125,10 @@ def _parser():
     opened.add_argument("--phase", choices=WAVE_PHASES, required=True)
     opened.add_argument("--input-revision", type=int)
     opened.add_argument("--note")
+    opened.add_argument(
+        "--fallback-note",
+        help="Why this wave runs natively when M365 was chosen but couldn't start it.",
+    )
     frozen = commands.add_parser(
         "freeze-wave",
         help="Fix a wave's lanes under a call ceiling and list their workers; no inference.",

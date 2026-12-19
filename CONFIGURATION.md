@@ -105,10 +105,12 @@ selection when invoking the worker and report any refusal or downgrade.
 | `record-failure ...` | Preserve an evidenced terminal disposition; does not cancel a worker. |
 
 `freeze-wave` counts this action's earlier native requests, except those
-closed as `not_started`, plus the wave's lanes against `--max-calls`. Wave
-records live at `<project>\native\waves\<uuid>\` (`wave.json`, then
-`frozen.json` with the lanes and ceiling). Repeating `freeze-wave` shows the
-same lanes and never adds one.
+closed as `not_started`, and its calls on M365, plus the wave's lanes against
+`--max-calls`. Wave records live at `<project>\native\waves\<uuid>\`
+(`wave.json`, then `frozen.json` with the lanes and ceiling). Repeating
+`freeze-wave` shows the same lanes and never adds one. When native runs work
+M365 couldn't start, `prepare` and `wave-open` record why with
+`--fallback-note`.
 
 Every project operation needs `--project` and should use the original absolute
 `--root`. An omitted root uses `DEEP_THINK_TRANSCRIPTS_ROOT` or the current
@@ -183,9 +185,11 @@ model self-identification for host metadata.
 ## Explicit M365 backend
 
 M365 mode needs the already installed, authenticated `m365-copilot-api` CLI
-and Node. It is never an automatic fallback and doesn't change accounts;
-setup can make it a machine's default. All
-commands start with `deep_think.py m365`; see
+and Node. Nothing falls back to it, and it doesn't change accounts; setup can
+make it a machine's default. When it can't start the work, native takes over
+(see [When M365 can't run](SKILL.md#when-m365-cant-run)): `m365 fallback`
+closes the requests M365 never sent and refuses while an outcome is unknown.
+All commands start with `deep_think.py m365`; see
 [the complete lifecycle and report formats](references/m365-backend.md).
 
 `diagnose` queries the live catalog without inference. `select` and `prepare`

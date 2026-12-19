@@ -6,7 +6,9 @@ version; a version offered only on Chat qualifies when its live Chat row
 exposes max, which is then requested, not observed. The model family stays
 fixed by policy; review independence comes from fresh context and
 version-bound candidate/source packets. Roles are selected one at a time,
-not dispatched as an automatic chain.
+not dispatched as an automatic chain. If M365 can't start a role, nothing was
+sent and it runs natively instead; an unknown outcome is reconciled, never
+retried.
 
 ```mermaid
 ---
@@ -24,11 +26,13 @@ flowchart TB
     independence["INDEPENDENT REVIEW CONTEXT<br/>Fresh candidate + full premises + canonical scopes<br/>Same model family, NOT the constructor's session"]:::astra
     delivery{"Admit delivery?<br/>Context retained?"}:::guard
     unresolved["PRESERVE + RECONCILE<br/>Unknown is not safe to retry"]:::guard
+    native["NOTHING SENT: RUN NATIVELY<br/>Sign-in, CLI or network failure; m365 fallback closes it<br/>Same profile on the host's own models"]:::guard
     assessment["LOCAL ASSESSMENT + PROOF SCRUTINY<br/>Named-gap repair, replan or scoped continuation<br/>Only synthesis can become ready for human review"]:::control
     publication["PERSIST + PUBLISH<br/>Validate graph, commit, push and verify remote<br/>Maximum effort is not a proof certificate"]:::finish
 
     coordinator --> roles --> invoke --> delivery
     invoke -. audit / counterexample .-> independence
+    invoke -->|nothing sent| native
     delivery -->|no| unresolved
     delivery -->|yes| assessment --> publication
     publication -. fresh authorized action .-> coordinator

@@ -19,8 +19,9 @@ authorized Astra-capable Copilot host and record the actual execution host and
 returned ID, or use the separately authorized
 [M365 backend](m365-backend.md) when already installed. Otherwise ask the user
 to authorize another model. Neither handoff nor M365 is automatic CLI/API
-fallback. Never change accounts or install a provider to evade an availability
-or quota limit.
+fallback; only the reverse is automatic, since M365 falls back to native when
+it can't start the work. Never change accounts or install a provider to evade
+an availability or quota limit.
 
 For a cross-host handoff, create the catalog from the **execution** host,
 preserve the stable project/absolute record root, and give the executor the
