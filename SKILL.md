@@ -1,6 +1,6 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native agents (max: Astra; ultra: Astra plus Claude Opus 5.5 in parallel waves) or explicitly authorized M365 profiles (max: Astra only; ultra: parallel Astra/Fable or Opus waves). A one-time setup records each machine's default backend. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
+description: "Run persistent mathematical research with host-native agents (max: Astra; ultra: Astra plus Claude Opus 5.5 in parallel waves) or explicitly authorized M365 profiles (max: Astra only; ultra: parallel Astra/Fable or Opus waves). A one-time setup records each machine's default backend, and work M365 can't start runs natively instead. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
@@ -9,7 +9,9 @@ Use the backend this machine's setup chose; without setup, use the
 controlling host's native research-agent capability, not Azure OpenAI or an
 independently authenticated API wrapper. The native Python recorder prepares
 immutable packets and reconciles results; it never calls a model. Explicitly
-authorized M365 execution is a separate backend, never automatic failover.
+authorized M365 execution is a separate backend. When M365 can't start the
+work, run it natively instead ([When M365 can't run](#when-m365-cant-run));
+nothing ever falls back to M365 or Azure.
 Its `launch` command dispatches one guarded request, and `launch-wave` one
 authorized wave of parallel lanes, through the already installed
 `m365-copilot-api`. Preparation is never research.
@@ -20,7 +22,8 @@ authorized wave of parallel lanes, through the already installed
    `python "<skill-dir>\scripts\deep_think.py" setup --show`. The user's
    explicit request comes first, then the repository's instructions, then
    these defaults; without setup, use native `max`. A default is not
-   authorization: M365 still needs it for each call or wave.
+   authorization: M365 still needs it for each call or wave. If M365 can't
+   run, fall back as [below](#when-m365-cant-run).
 2. Resolve paths from this skill's own directory. Keep the original absolute
    transcript root and stable project slug, even when the working directory
    changes. Do not initialize a replacement project.
@@ -101,6 +104,27 @@ reviews from at least two model families, and finish with fresh audits.
 [The wave protocol](references/ultra-waves.md) gives the phases and stop
 rules, and [the M365 guide](references/m365-backend.md#ultra-waves) its
 defaults and throttle handling.
+
+## When M365 can't run
+
+If M365 can't start the work, run it natively with the same profile rather
+than stopping. Tell the user why, and pass the reason to the native
+`prepare` or `wave-open` as `--fallback-note`. Native `ultra` needs Claude
+Opus on this host; without it, use native `max` and say so.
+
+- **Before any M365 request:** `m365 diagnose` fails (sign-in, a missing
+  CLI, the network, or the service), or M365 offers no route for the role.
+  Nothing was sent, so prepare the action natively.
+- **After `launch` or `launch-wave` fails:** save the error output, then run
+  `m365 fallback --request ID` (or `--wave ID`) with `--reason` and
+  `--evidence-file`. It closes every request M365 never sent as
+  `not_started`, keeps delivered lanes, and lists the roles to run natively.
+  A throttle or a run that ended in failure qualifies too.
+- **Never while an outcome is unknown.** `fallback` refuses, closing
+  nothing, while any request may have gone out or is still running: collect
+  or reconcile it first, so the work isn't done twice.
+- **One ceiling.** The action's call ceiling counts calls on both backends;
+  native `freeze-wave` includes the action's M365 calls.
 
 ## Execute one native turn
 

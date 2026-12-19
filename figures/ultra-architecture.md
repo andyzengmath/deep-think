@@ -10,8 +10,8 @@ request with its own intent and receipt.
 Draft lanes never see each other's results. Each candidate is reviewed by at
 least two model families. A clean wave yields an audited candidate, not an
 accepted theorem: agreement between lanes is never treated as proof. A
-throttle holds the unsent lanes, and an unknown lane is reconciled, never
-rerun.
+throttle holds the unsent lanes, which can also run natively, and an unknown
+lane is reconciled, never rerun.
 
 ```mermaid
 ---
@@ -31,7 +31,7 @@ flowchart TB
     audit["AUDIT WAVE - 3 FRESH AUDITS<br/>Every scope covered; disagreements kept"]:::astra
     synthesis["SYNTHESIS - 1 ASTRA LANE<br/>Exposition and citations"]:::astra
     dispatch{"launch-wave<br/>authorized? under ceiling?<br/>throttle budget?"}:::guard
-    held["HOLD UNSENT LANES<br/>Throttled lane = not started; unknown = reconcile"]:::guard
+    held["HOLD OR HAND OVER UNSENT LANES<br/>Throttled lane = not started; m365 fallback runs<br/>unsent lanes natively; unknown lane = reconcile"]:::guard
     publication["CHECK PROOF + GRAPH; PERSIST + PUBLISH<br/>Audited candidate is not theorem acceptance<br/>Validate, commit, push and verify remote"]:::finish
 
     coordinator --> frame --> draft --> screen

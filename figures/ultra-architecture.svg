@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="title desc">
   <title id="title">M365 ultra: parallel waves, independent lanes</title>
-  <desc id="desc">A draft wave runs Astra and second-family lanes in parallel on the same frozen packet. A screen wave reviews each candidate with two model families and repairs named gaps. An audit wave runs three fresh audits, then Astra writes it up. A clean result is an audited candidate for the proof graph; a throttle holds unsent lanes and an unknown lane is reconciled, never rerun.</desc>
+  <desc id="desc">A draft wave runs Astra and second-family lanes in parallel on the same frozen packet. A screen wave reviews each candidate with two model families and repairs named gaps. An audit wave runs three fresh audits, then Astra writes it up. A clean result is an audited candidate for the proof graph; a throttle holds unsent lanes, which can also run natively, and an unknown lane is reconciled, never rerun.</desc>
   <style>
     .label { font: 700 13px Consolas, 'Courier New', monospace; letter-spacing: 1.4px; }
     .heading { font: 700 39px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
@@ -45,5 +45,5 @@
   <text class="label" x="54" y="328" fill="#86efac">IF CLEAN</text>
   <text class="body" x="54" y="351">Audited candidate; the proof graph decides</text>
   <text class="label" x="504" y="328" fill="#fcd34d">IF THROTTLED OR UNKNOWN</text>
-  <text class="body" x="504" y="351">Hold unsent lanes; reconcile, never rerun</text>
+  <text class="body" x="504" y="351">Unsent lanes wait or run natively; never rerun</text>
 </svg>

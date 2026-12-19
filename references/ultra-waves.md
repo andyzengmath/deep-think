@@ -29,8 +29,12 @@ start differ:
 ## Rules
 
 - **A call ceiling.** Starting a wave needs `--max-calls`: the most model
-  calls this action may use, counting earlier calls and this wave's lanes.
+  calls this action may use, counting earlier calls on either backend and
+  this wave's lanes.
 - **Lanes are fixed once the wave starts.** To change a wave, open a new one.
+  If M365 can't send a wave, `m365 fallback --wave` closes the lanes it never
+  sent so they can run natively; a lane that may have gone out is reconciled
+  first.
 - **Two families review each candidate.** Two or more reviews of one
   candidate must come from both model families. A review lane names the
   frozen candidate (`--candidate-file`) and runs with independent context.

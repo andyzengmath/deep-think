@@ -76,7 +76,10 @@ typefaces from Google Fonts.
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | The project's recorded deployment; never an automatic fallback. |
 
 Setup records which mode a machine uses when you don't name one; without
-setup, it's native `max`.
+setup, it's native `max`. If M365 can't start the work (an expired sign-in,
+a missing CLI, the network, or a throttle), Deep Think runs it natively with
+the same profile and tells you why. Work that may already have gone out to
+M365 is reconciled first, never run twice.
 M365 requires an installed, authenticated
 [m365-copilot-api](https://github.com/andyzengmath/m365-copilot-api) and Node.
 `ultra` names a parallel profile, not an effort level. Each lane asks for its
@@ -153,8 +156,9 @@ Opening a wave and adding lanes make no model call. Every command also takes
 and [native waves](SKILL.md#native-ultra-waves) have full examples.
 
 - **Nothing starts past a ceiling.** `--max-calls` covers every call for the
-  action, this wave included. On M365, `--daily-limit` (default 150) also
-  counts the calls started from the transcript root in the last 24 hours.
+  action on either backend, this wave included. On M365, `--daily-limit`
+  (default 150) also counts the calls started from the transcript root in the
+  last 24 hours.
 - **Know what each lane costs.** Native lanes use your host's own model
   quota. On M365, Astra lanes run on the agent runtime when it lists the
   newest Astra at `max`, as it did in December 2026, and otherwise on Copilot
@@ -164,7 +168,7 @@ and [native waves](SKILL.md#native-ultra-waves) have full examples.
 - **A throttle stops an M365 wave.** Up to four lanes run at once, sharing
   the account's turn budget. If M365 throttles one anyway, or the budget
   holds one back, no further lanes start; running `launch-wave` again later
-  sends only the held ones.
+  sends only the held ones, or `m365 fallback` hands them to native.
 - **Reviews cross families.** Two or more reviews of one candidate must come
   from both families. Agreement between lanes is not proof.
 

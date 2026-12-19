@@ -685,6 +685,23 @@ class NativeRecordsTests(unittest.TestCase):
         with self.assertRaisesRegex(native.NativeResearchError, "Reconcile"):
             self.prepare(catalog=ultra_catalog())
 
+    def test_a_native_wave_counts_the_calls_its_action_made_on_m365(self):
+        folder = (
+            self.root
+            / self.project
+            / "m365"
+            / "requests"
+            / "0b4cf3a2-5d2e-4c4a-9d55-3c1e1f0f1a01"
+        )
+        folder.mkdir(parents=True)
+        native._write_record(folder / "request.json", {"action_id": "audit-claim"})
+        (folder / "intent.json").write_text("{}", encoding="utf-8")
+        wave = self.open_wave("draft")
+        self.lane(wave)
+        with self.assertRaisesRegex(native.NativeResearchError, "call 2"):
+            self.freeze(wave, max_calls=1)
+        self.freeze(wave, max_calls=2)
+
     def test_terminal_failure_is_evidenced_and_not_a_mathematical_verdict(self):
         first = self.prepare()
         evidence = self.root / "error.txt"
@@ -768,7 +785,16 @@ class NativeRecordsTests(unittest.TestCase):
             self.assertEqual(native.main([*args, *place], stdout=output), 0)
             return json.loads(output.getvalue())
 
-        wave = run("wave-open", "--action-id", "one", "--phase", "draft")
+        note = "M365 sign-in expired; running natively."
+        wave = run(
+            "wave-open",
+            "--action-id",
+            "one",
+            "--phase",
+            "draft",
+            "--fallback-note",
+            note,
+        )
         run(
             "prepare",
             "--catalog",
@@ -783,9 +809,15 @@ class NativeRecordsTests(unittest.TestCase):
             "one",
             "--prompt",
             "Map the approaches.",
+            "--fallback-note",
+            note,
         )
         frozen = run("freeze-wave", "--wave", wave["wave_id"], "--max-calls", "1")
         self.assertEqual(frozen["lanes"][0]["model"], "claude-opus-5.5")
+        self.assertEqual(
+            (wave["fallback_note"], run("status")["requests"][0]["fallback_note"]),
+            (note, note),
+        )
 
 
 class MachineSetupTests(unittest.TestCase):

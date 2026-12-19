@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="title desc">
   <title id="title">M365 max: one model policy, fresh reviews</title>
-  <desc id="desc">Freeze the sources and scopes for one role, and start reviews in fresh context. Use exactly the advertised Astra model at max effort in every role. Collect the original message and check review coverage before local assessment.</desc>
+  <desc id="desc">Freeze the sources and scopes for one role, and start reviews in fresh context. Use exactly the advertised Astra model at max effort in every role. Collect the original message and check review coverage before local assessment. A role M365 never sent runs natively; an unknown outcome is reconciled.</desc>
   <style>
     .label { font: 700 13px Consolas, 'Courier New', monospace; letter-spacing: 1.4px; }
     .heading { font: 700 39px 'Segoe UI', Arial, sans-serif; fill: #f8fafc; }
@@ -37,6 +37,6 @@
   <rect x="486" y="305" width="438" height="60" rx="12" fill="#241c13" stroke="#77532c"/>
   <text class="label" x="54" y="328" fill="#86efac">IF COMPLETE</text>
   <text class="body" x="54" y="351">Assess the exact draft; check the proof separately</text>
-  <text class="label" x="504" y="328" fill="#fcd34d">IF BLOCKED OR UNKNOWN</text>
-  <text class="body" x="504" y="351">Preserve and reconcile; no blind retry</text>
+  <text class="label" x="504" y="328" fill="#fcd34d">IF NOT SENT OR UNKNOWN</text>
+  <text class="body" x="504" y="351">Unsent runs natively; unknown is reconciled</text>
 </svg>
