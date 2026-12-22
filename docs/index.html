@@ -572,15 +572,16 @@ document.addEventListener("keydown", e => {
 
 /* ---------- Model picker ---------- */
 const FAMILY = { "gpt-6.3-astra": 3, "gpt-6.2-astra": 2, "gpt-6-astra": 0 };
-const OPUS = { "claude-opus-5.5": 1 };
+const OPUS = { "claude-opus-5.6": 2, "claude-opus-5.5": 1 };
 const ROLES = ["landscape", "construction", "counterexample", "audit", "repair", "synthesis"];
-const NICE = { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6-astra": "GPT-6 Astra", "claude-fable": "Fable", "fable": "Fable", "claude-opus-5.5": "Claude Opus 5.5" };
+const NICE = { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6-astra": "GPT-6 Astra", "claude-fable": "Fable", "fable": "Fable", "claude-opus-5.6": "Claude Opus 5.6", "claude-opus-5.5": "Claude Opus 5.5" };
 const NATIVE_PRESETS = {
-  "Copilot CLI today": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["xhigh", "max"], true], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
-  "Ultra offered": [["gpt-6.3-astra", true, ["max", "ultra"], true], ["gpt-6.2-astra", true, ["max"], true], ["gpt-6-astra", false, [], false], ["claude-opus-5.5", true, ["max"], true]],
-  "No Opus": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.5", false, [], false]],
-  "No 6.3 yet": [["gpt-6.3-astra", false, [], false], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
-  "Only xhigh": [["gpt-6.3-astra", true, ["xhigh"], true], ["gpt-6.2-astra", false, [], false], ["gpt-6-astra", false, [], false], ["claude-opus-5.5", true, ["xhigh"], true]]
+  "Copilot CLI today": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["xhigh", "max"], true], ["claude-opus-5.6", true, ["xhigh", "max"], true], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
+  "Ultra offered": [["gpt-6.3-astra", true, ["max", "ultra"], true], ["gpt-6.2-astra", true, ["max"], true], ["gpt-6-astra", false, [], false], ["claude-opus-5.6", true, ["max"], true], ["claude-opus-5.5", true, ["max"], true]],
+  "Opus 5.5 only": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.6", false, [], false], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
+  "No Opus": [["gpt-6.3-astra", true, ["xhigh", "max"], true], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.6", false, [], false], ["claude-opus-5.5", false, [], false]],
+  "No 6.3 yet": [["gpt-6.3-astra", false, [], false], ["gpt-6.2-astra", true, ["xhigh", "max"], true], ["gpt-6-astra", true, ["max"], false], ["claude-opus-5.6", true, ["xhigh", "max"], true], ["claude-opus-5.5", true, ["xhigh", "max"], true]],
+  "Only xhigh": [["gpt-6.3-astra", true, ["xhigh"], true], ["gpt-6.2-astra", false, [], false], ["gpt-6-astra", false, [], false], ["claude-opus-5.6", true, ["xhigh"], true], ["claude-opus-5.5", true, ["xhigh"], true]]
 };
 let nativeRows = [], nativePreset = null;
 function loadNative(name) {
@@ -670,7 +671,7 @@ function nativeSelect() {
     cands.push(c); trail.push({ r, kind: "cand", c });
   }
   if (!cands.length) return { error: useOpus
-    ? "This host does not advertise an available Claude Opus 5.5 with ultra or max. Name an Astra model with --model for this role, or use --profile max; do not substitute another family or a lower effort."
+    ? "This host does not advertise an available Claude Opus 5.6 or 5.5 with ultra or max. Name an Astra model with --model for this role, or use --profile max; do not substitute another family or a lower effort."
     : "This host does not advertise an available Astra 6.3/6.2/6 with ultra or max. Do not substitute Azure, another model family, or a lower effort.", trail };
   const rank = c => (useOpus ? OPUS : FAMILY)[c.r.id];
   const best = Math.max(...cands.map(rank));

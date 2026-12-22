@@ -9,7 +9,7 @@ config:
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One action; complete sources; call ceiling"]:::control
     open["wave-open<br/>One phase of one action; no model call"]:::control
-    lanes["PREPARE ONE PACKET PER LANE<br/>Astra 6.3 strategies / Opus 5.5 alternative<br/>Review lanes: frozen candidate, fresh context"]:::fable
+    lanes["PREPARE ONE PACKET PER LANE<br/>Astra 6.3 strategies / Opus 5.6 alternative<br/>Review lanes: frozen candidate, fresh context"]:::fable
     freeze{"freeze-wave<br/>under --max-calls?<br/>reviews span both families?"}:::guard
     refuse["NOTHING STARTS<br/>Add a lane from the other family,<br/>or ask for a higher ceiling"]:::guard
     start["START EVERY LANE AT ONCE<br/>One host worker per lane, exact model/effort/tier<br/>Attach each returned agent ID"]:::astra

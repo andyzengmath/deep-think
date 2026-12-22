@@ -22,7 +22,7 @@ python "<skill-dir>\scripts\deep_think.py" setup --backend native `
 ```
 
 Setup first checks what the choice would run now: for native, the catalog
-must offer Astra and, for `ultra`, Claude Opus 5.5; for `m365`, it runs
+must offer Astra and, for `ultra`, Claude Opus 5.6 or 5.5; for `m365`, it runs
 `diagnose`, which reads metadata and makes no model call, and finds the Astra
 route and a second family. A failed check writes nothing. With `--backend
 m365`, a `--catalog` also records native as the checked alternative.
@@ -42,10 +42,16 @@ documented model catalog:
 {
   "host": "copilot-cli",
   "source": "Current native task tool model and reasoning schema",
-  "observed_at": "2026-12-18T16:00:00Z",
+  "observed_at": "2026-12-22T16:00:00Z",
   "models": [
     {
       "id": "gpt-6.3-astra",
+      "reasoning_efforts": ["xhigh", "max"],
+      "context_tiers": ["default", "long_context"],
+      "available": true
+    },
+    {
+      "id": "claude-opus-5.6",
       "reasoning_efforts": ["xhigh", "max"],
       "context_tiers": ["default", "long_context"],
       "available": true
@@ -65,9 +71,9 @@ time and exact IDs on each host. Preserve policy-disabled entries as
 `available: false`. Never infer `ultra` from `max`, or Astro/Astra names from a
 display label. The selector recognizes the exact Astra model suffixes
 `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-62-astra`, and `gpt-6-astra`, and the
-Claude Opus suffixes `claude-opus-5.5` and `opus-5.5`, with optional
-advertised provider prefixes. Unknown aliases need qualification, not
-guessed launches.
+Claude Opus suffixes `claude-opus-5.6`, `opus-5.6`, `claude-opus-5.5`, and
+`opus-5.5`, with optional advertised provider prefixes. Unknown aliases need
+qualification, not guessed launches.
 
 Selection is model-first (6.3, then 6.2, then 6), then effort (`ultra`
 before `max`), then advertised long context. If neither effort is supported,
@@ -78,11 +84,12 @@ the preferred version, use `--model` with the exact authorized catalog ID.
 No maximum output-token value or Azure `pro` setting is invented.
 
 `--profile max` (the default) selects Astra for every role. `--profile ultra`
-selects Claude Opus 5.5 for landscape and counterexample unless `--model`
-names a model, and Astra otherwise; `--model` may name either family. Opus
-follows the same effort and context rules. Where no Opus is offered at
-`ultra` or `max`, those roles fail instead of using Astra or another model.
-`max` refuses a named Opus. The receipt records the profile and family.
+selects the newest Claude Opus, 5.6 then 5.5, for landscape and
+counterexample unless `--model` names a model, and Astra otherwise; `--model`
+may name either family or a specific Opus. Opus follows the same effort and
+context rules, and 5.5 runs only when no 5.6 is offered at `ultra` or `max`.
+Where no Opus is offered, those roles fail instead of using Astra or another
+model. `max` refuses a named Opus. The receipt records the profile and family.
 
 The catalog is supplied evidence. The recorder cannot query every host or
 establish that a stale catalog remains available. The host must enforce the
@@ -202,8 +209,9 @@ no alias translation, lower-effort fallback, or invented context tier.
 landscape/counterexample, Astra/max for construction/audit/repair/synthesis)
 or parallel waves (`wave-open`, `prepare --wave`,
 `launch-wave --authorize-m365 --max-calls N`, `collect-wave`). Any `ultra`
-request or lane may name Fable, or Opus 5.5 at max on the agent runtime
-(`--model opus-5.5`). `max` uses Astra/max throughout, one request at a time,
+request or lane may name Fable, or an Opus the agent runtime lists at max:
+`--model opus-5.5` in December 2026, and `opus-5.6` once the runtime lists it.
+`max` uses Astra/max throughout, one request at a time,
 and never runs waves. `max-strict` and `ensemble-ultra` remain accepted aliases.
 On Chat, only GPT-6.3 Astra and Fable take an effort,
 sent as the web client's thinking level. A Chat row qualifies for `max` only

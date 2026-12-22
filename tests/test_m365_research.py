@@ -1802,14 +1802,19 @@ class M365WaveTests(unittest.TestCase):
             runtime=[
                 {"id": "gpt-6.2-astra", "efforts": ["xhigh", "max"]},
                 {"id": "opus-5.5", "efforts": ["xhigh", "max"]},
+                {"id": "opus-5.6", "efforts": ["xhigh", "max"]},
             ],
             chat=[
                 {**FABLE_MAX_CHAT, "offered": False, "efforts": []},
                 ASTRA_63_CHAT,
             ],
         )
-        opus = m365.select_model(no_fable, role="audit", model_id="opus-5.5")
-        self.assertEqual((opus["backend"], opus["reasoning_effort"]), ("cowork", "max"))
+        for name in ("opus-5.5", "opus-5.6"):
+            opus = m365.select_model(no_fable, role="audit", model_id=name)
+            self.assertEqual(
+                (opus["model"], opus["backend"], opus["reasoning_effort"]),
+                (name, "cowork", "max"),
+            )
         for profile, model in (("max", "opus-5.5"), ("ultra", "claude-opus-5.5")):
             with (
                 self.subTest(profile=profile, model=model),
