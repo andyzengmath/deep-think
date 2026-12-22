@@ -4,7 +4,7 @@
 lanes run in parallel under a single authorization and call ceiling:
 frame -> draft -> screen -> repair -> audit -> synthesis. Lanes are GPT-6.3
 Astra plus a second family at max: Fable on Chat where offered, otherwise
-Opus 5.5 on the agent runtime. Every lane is still its own frozen
+the newest Opus on the agent runtime. Every lane is still its own frozen
 request with its own intent and receipt.
 
 Draft lanes never see each other's results. Each candidate is reviewed by at

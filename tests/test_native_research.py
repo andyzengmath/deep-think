@@ -52,11 +52,11 @@ def model(identifier, efforts, **kwargs):
 
 
 def ultra_catalog():
-    """Copilot CLI in December 2026: GPT-6.3 Astra and Claude Opus 5.5."""
+    """Copilot CLI on 22 December 2026: GPT-6.3 Astra and Claude Opus 5.6 and 5.5."""
     return catalog(
         [
             model(name, ["xhigh", "max"], context_tiers=["default", "long_context"])
-            for name in ("gpt-6.3-astra", "claude-opus-5.5")
+            for name in ("gpt-6.3-astra", "claude-opus-5.6", "claude-opus-5.5")
         ]
     )
 
@@ -134,20 +134,41 @@ class ModelSelectionTests(unittest.TestCase):
                 selected["context_tier"],
             )
 
-        opus = ("claude-opus-5.5", "max", "long_context")
+        opus = ("claude-opus-5.6", "max", "long_context")
         astra = ("gpt-6.3-astra", "max", "long_context")
         for profile, role, model_id, expected in (
             ("ultra", "landscape", None, opus),
             ("ultra", "counterexample", None, opus),
             ("ultra", "construction", None, astra),
-            ("ultra", "audit", "claude-opus-5.5", opus),
+            ("ultra", "audit", "claude-opus-5.6", opus),
+            ("ultra", "audit", "claude-opus-5.5", ("claude-opus-5.5",) + opus[1:]),
             ("ultra", "landscape", "gpt-6.3-astra", astra),
             ("max", "landscape", None, astra),
         ):
             with self.subTest(profile=profile, role=role, model_id=model_id):
                 self.assertEqual(pick(profile, role, model_id), expected)
         with self.assertRaisesRegex(native.NativeResearchError, "Astra only"):
-            pick("max", "audit", "claude-opus-5.5")
+            pick("max", "audit", "claude-opus-5.6")
+
+    def test_ultra_takes_the_newest_opus_and_5_5_only_without_it(self):
+        models = [
+            model("gpt-6.3-astra", ["max"]),
+            model("claude-opus-5.5", ["max"]),
+            model("claude-opus-5.6", ["max"]),
+        ]
+        self.assertEqual(
+            native.select_model(catalog(models), profile="ultra", role="landscape")[
+                "model"
+            ],
+            "claude-opus-5.6",
+        )
+        models[2]["available"] = False
+        self.assertEqual(
+            native.select_model(catalog(models), profile="ultra", role="landscape")[
+                "model"
+            ],
+            "claude-opus-5.5",
+        )
 
     def test_ultra_never_replaces_an_unoffered_opus(self):
         for models in (
@@ -548,21 +569,25 @@ class NativeRecordsTests(unittest.TestCase):
                 handoff_file=self.handoff(first),
             )
 
-    def test_an_opus_delivery_must_be_observed_as_opus(self):
+    def test_an_opus_delivery_must_be_observed_as_that_opus(self):
         request = self.prepare(
             catalog=ultra_catalog(), profile="ultra", role="landscape"
         )
-        self.assertEqual(request["selection"]["model"], "claude-opus-5.5")
-        with self.assertRaisesRegex(native.NativeResearchError, "differs"):
-            self.deliver(request, observed_model="gpt-6.3-astra")
+        self.assertEqual(request["selection"]["model"], "claude-opus-5.6")
+        for other in ("gpt-6.3-astra", "claude-opus-5.5"):
+            with (
+                self.subTest(observed=other),
+                self.assertRaisesRegex(native.NativeResearchError, "differs"),
+            ):
+                self.deliver(request, observed_model=other)
         receipt = native.complete(
             root=self.root,
             project=self.project,
             request_id=request["request_id"],
             answer_file=self.root / "worker-answer.md",
-            handoff_file=self.handoff(request, observed_model="claude-opus-5.5"),
+            handoff_file=self.handoff(request, observed_model="claude-opus-5.6"),
         )
-        self.assertEqual(receipt["observed_model"], "claude-opus-5.5")
+        self.assertEqual(receipt["observed_model"], "claude-opus-5.6")
 
     def open_wave(self, phase):
         return native.wave_open(
@@ -813,7 +838,7 @@ class NativeRecordsTests(unittest.TestCase):
             note,
         )
         frozen = run("freeze-wave", "--wave", wave["wave_id"], "--max-calls", "1")
-        self.assertEqual(frozen["lanes"][0]["model"], "claude-opus-5.5")
+        self.assertEqual(frozen["lanes"][0]["model"], "claude-opus-5.6")
         self.assertEqual(
             (wave["fallback_note"], run("status")["requests"][0]["fallback_note"]),
             (note, note),
@@ -856,7 +881,7 @@ class MachineSetupTests(unittest.TestCase):
                 )
                 for family in ("astra", "second_family")
             ],
-            [("gpt-6.3-astra", "long_context"), ("claude-opus-5.5", "long_context")],
+            [("gpt-6.3-astra", "long_context"), ("claude-opus-5.6", "long_context")],
         )
 
     def test_native_setup_needs_a_catalog_that_offers_what_the_profile_runs(self):
@@ -891,6 +916,7 @@ class MachineSetupTests(unittest.TestCase):
                 "models": [
                     {"id": "gpt-6.3-astra", "efforts": ["xhigh", "max"]},
                     {"id": "opus-5.5", "efforts": ["xhigh", "max"]},
+                    {"id": "opus-5.6", "efforts": ["xhigh", "max"]},
                 ],
             },
         }
@@ -916,11 +942,11 @@ class MachineSetupTests(unittest.TestCase):
                 (chosen["m365"][family]["model"], chosen["m365"][family]["backend"])
                 for family in ("astra", "second_family")
             ],
-            [("gpt-6.3-astra", "cowork"), ("opus-5.5", "cowork")],
+            [("gpt-6.3-astra", "cowork"), ("opus-5.6", "cowork")],
         )
         self.assertEqual(
             (chosen["default_backend"], chosen["native"]["second_family"]["model"]),
-            ("m365", "claude-opus-5.5"),
+            ("m365", "claude-opus-5.6"),
         )
 
     def test_the_entry_point_shows_this_machines_defaults(self):

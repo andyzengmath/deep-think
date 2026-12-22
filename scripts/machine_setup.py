@@ -76,9 +76,10 @@ def check_m365(client, profile):
     astra = m365.select_model(catalog, profile=profile, role="construction")
     second, warnings = None, []
     if profile == "ultra":
+        # Fable first, then the newest Opus the agent runtime lists at max.
         for options in (
             {"role": "landscape"},
-            {"role": "audit", "model_id": "opus-5.5"},
+            *({"role": "audit", "model_id": opus} for opus in m365.OPUS_IDS),
         ):
             try:
                 second = m365.select_model(catalog, profile=profile, **options)
@@ -87,7 +88,7 @@ def check_m365(client, profile):
                 continue
         if second is None:
             warnings.append(
-                "No second model family at max: Fable isn't offered and opus-5.5 isn't on the agent runtime at max. Ultra's Fable roles will refuse; its Astra roles still run."
+                "No second model family at max: Fable isn't offered and no Opus is on the agent runtime at max. Ultra's Fable roles will refuse; its Astra roles still run."
             )
     return {
         "observed_at": catalog["observed_at"],

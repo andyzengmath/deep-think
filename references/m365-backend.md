@@ -27,7 +27,7 @@ output is immutable at its selected path; use a new path for a new observation.
 | Profile | Landscape/counterexample | Construction/audit/repair/synthesis |
 | --- | --- | --- |
 | `max` | Astra/max | Astra/max |
-| `ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max; a lane may name Fable, or `opus-5.5` on the agent runtime at max, with `--model` |
+| `ultra` | Fable runtime/max if advertised; else Fable Chat at max if the live selector offers it; else Fable Chat with no effort; none where the live selector doesn't offer Fable | Astra/max; a lane may name Fable, or an Opus the agent runtime lists at max (`opus-5.5`, or `opus-5.6` once listed), with `--model` |
 
 `ultra` is the default profile within this opt-in backend; installing
 the skill does not change the portable native default or authorize spending.
@@ -135,11 +135,12 @@ what M365 adds.
 
 Astra lanes use the newest Astra at `max` on either route; when both routes
 offer the same version, the agent runtime wins. The second family is Fable
-at `max` on Chat, where the live selector offers it. Otherwise, name Opus 5.5
-at `max` on the agent runtime (`--model opus-5.5`); its Chat route has no
-effort control. Runtime lanes run as background tasks and spend Copilot
-credits on every run: a five-line proof took about 41 in December 2026.
-Chat lanes hold a local process for the whole turn.
+at `max` on Chat, where the live selector offers it. Otherwise, name the
+newest Opus the agent runtime lists at `max`: `--model opus-5.5` in December
+2026 (Opus 5.6 wasn't on the runtime yet; `opus-5.6` works once it is). Its
+Chat route has no effort control. Runtime lanes run as background tasks and
+spend Copilot credits on every run: a five-line proof took about 41 in
+December 2026. Chat lanes hold a local process for the whole turn.
 
 ```powershell
 python "<skill-dir>\scripts\deep_think.py" m365 wave-open `

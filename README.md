@@ -28,7 +28,7 @@ for project-local Copilot, Codex, Claude Code, and other hosts. Check
 
 It checks which models your agent offers and whether M365 is installed, asks
 which to use by default, and records the choice with `deep_think.py setup`.
-Without M365, a host that offers GPT-6.3 Astra and Claude Opus 5.5 gets
+Without M365, a host that offers GPT-6.3 Astra and Claude Opus 5.6 gets
 native `ultra`. Setup only sets a default: your request can name another
 mode, and spending still needs your go-ahead.
 
@@ -70,8 +70,8 @@ typefaces from Google Fonts.
 | Mode | Use it when | Models |
 | --- | --- | --- |
 | [Native max](#native-max) **· default** | Your coding host exposes Astra. No separate API client needed. | Your host's newest Astra at its highest effort, one worker at a time. |
-| [Native ultra](#native-ultra) | Your host also offers Claude Opus 5.5, and you want the most compute without M365. | Parallel waves of your host's own workers: GPT-6.3 Astra plus Claude Opus 5.5, long context, cross-checked by fresh reviews. |
-| [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves: GPT-6.3 Astra plus a second family (Fable, or Opus 5.5 where Fable isn't offered) at `max`, cross-checked by fresh reviews. |
+| [Native ultra](#native-ultra) | Your host also offers Claude Opus 5.6 (or 5.5), and you want the most compute without M365. | Parallel waves of your host's own workers: GPT-6.3 Astra plus Claude Opus 5.6, long context, cross-checked by fresh reviews. |
+| [M365 ultra](#m365-ultra) | You want the most compute: several models in parallel, and you've authorized M365. | Parallel waves: GPT-6.3 Astra plus a second family (Fable, or Opus where Fable isn't offered) at `max`, cross-checked by fresh reviews. |
 | [M365 max](#m365-max) | You want one model and one call at a time, and you've authorized M365. | Astra at `max` for every role. |
 | [Legacy API](#legacy-api) | You need to resume an existing Azure/OpenAI API investigation. | The project's recorded deployment; never an automatic fallback. |
 
@@ -99,17 +99,17 @@ try the [model picker](https://andyzengmath.github.io/deep-think/#picker).
 
 | Mode | Astra, in order | Effort | Other models |
 | --- | --- | --- | --- |
-| Native | GPT-6.3 Astra, then 6.2, then 6 | `ultra`, else `max`; long context when offered | In `ultra`, Claude Opus 5.5 as the second family, by the same effort and context rules |
-| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for exploration and counterexamples at `max` where offered; in `ultra`, Fable or Opus 5.5 (agent runtime, `max`) as the second family |
+| Native | GPT-6.3 Astra, then 6.2, then 6 | `ultra`, else `max`; long context when offered | In `ultra`, Claude Opus 5.6, then 5.5, as the second family, by the same effort and context rules |
+| M365 | GPT-6.3 Astra, then 6.2, then 6, on the agent runtime or Copilot Chat | `max` | Fable for exploration and counterexamples at `max` where offered; in `ultra`, Fable or Opus (agent runtime, `max`: 5.5 in December 2026) as the second family |
 | Legacy API | The project's deployment, `gpt-6-astra` by default | `max` in `pro` mode | After retryable failures: a backup GPT-6 resource, then `gpt-5.6-sol` and `gpt-5.4-pro` |
 
 - **No quiet downgrades.** An older Astra runs only when no newer one is
   offered at the required effort. A refused launch isn't retried on another
   model. To choose a version yourself, pass its exact ID with `--model`.
 - **Your host decides what native mode can use.** Deep Think selects from
-  the catalog your host advertises now. In December 2026, GitHub Copilot CLI
-  advertised GPT-6.3 Astra and Claude Opus 5.5 at `max`, each with long
-  context (1.1M and 1M tokens). See
+  the catalog your host advertises now. On 22 December 2026, GitHub Copilot
+  CLI advertised GPT-6.3 Astra (1.1M-token long context) and Claude Opus 5.6
+  and 5.5, each at `max` with long context. See
   [recognized IDs](CONFIGURATION.md#capability-selection) and
   [host notes](references/native-hosts.md).
 - **M365 checks your account live.** GPT-6.3 Astra runs on the agent runtime
@@ -163,7 +163,7 @@ and [native waves](SKILL.md#native-ultra-waves) have full examples.
   quota. On M365, Astra lanes run on the agent runtime when it lists the
   newest Astra at `max`, as it did in December 2026, and otherwise on Copilot
   Chat; the second family is Fable on Chat where your account offers it, or
-  else Opus 5.5 on the runtime. Every M365 runtime run spends Copilot
+  else the newest Opus on the runtime. Every M365 runtime run spends Copilot
   credits: about 41 for a five-line proof.
 - **A throttle stops an M365 wave.** Up to four lanes run at once, sharing
   the account's turn budget. If M365 throttles one anyway, or the budget
@@ -191,7 +191,7 @@ Independent audits start a fresh worker.
 [![Native ultra: prepare one frozen packet per lane, with Astra strategies, an Opus alternative, and an Opus counterexample search. Freeze the wave under a call ceiling with reviews from both families, then start every lane at once as its own host worker and bind each agent ID. Assess every lane, and reconcile an unknown lane rather than start it twice.](figures/native-ultra-architecture.svg)](figures/native-ultra-architecture.svg)
 
 The same waves as M365 ultra, run by your host's own workers: GPT-6.3 Astra
-plus Claude Opus 5.5, each at its highest effort with long context.
+plus Claude Opus 5.6, each at its highest effort with long context.
 `freeze-wave` checks and fixes the lanes without a model call; your agent
 then starts them all at once and binds each ID. Your host's model quota
 applies.

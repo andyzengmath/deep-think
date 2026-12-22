@@ -1,6 +1,6 @@
 ---
 name: deep-think
-description: "Run persistent mathematical research with host-native agents (max: Astra; ultra: Astra plus Claude Opus 5.5 in parallel waves) or explicitly authorized M365 profiles (max: Astra only; ultra: parallel Astra/Fable or Opus waves). A one-time setup records each machine's default backend, and work M365 can't start runs natively instead. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
+description: "Run persistent mathematical research with host-native agents (max: Astra; ultra: Astra plus Claude Opus 5.6 in parallel waves) or explicitly authorized M365 profiles (max: Astra only; ultra: parallel Astra/Fable or Opus waves). A one-time setup records each machine's default backend, and work M365 can't start runs natively instead. Prefer advertised Astra 6.3, then 6.2, then 6; check actual effort support. Preserve complete source packets, visible history, execution identities, and honest receipts. Use for difficult proofs, open problems, counterexamples, constructions, theory building, or interrupted research. Portable across compatible hosts; availability and proof acceptance are never assumed."
 ---
 
 # Deep Think
@@ -34,7 +34,7 @@ authorized wave of parallel lanes, through the already installed
    [configuration](CONFIGURATION.md). Inspect this host's actual model/tool
    catalog before requesting a worker. Prefer **Astra 6.3, then 6.2, then 6**;
    within that model, prefer **ultra, then max**. For native `ultra`, also
-   look for Claude Opus 5.5 at its highest effort. Request long context when
+   look for Claude Opus 5.6, then 5.5, at its highest effort. Request long context when
    advertised. Never invent IDs, effort levels, `pro` flags, or context sizes.
 5. Inspect existing receipts with the selected backend's `status`, and
    reconcile any previous agent/session before launching again. A lost caller
@@ -50,7 +50,7 @@ which backend to use:
 
 1. Write a host catalog from this host's own model list (format in
    [configuration](CONFIGURATION.md#capability-selection)). Include GPT-6.3
-   Astra and Claude Opus 5.5 with their efforts and context tiers when offered.
+   Astra and Claude Opus 5.6 and 5.5 with their efforts and context tiers when offered.
 2. Check whether `m365-copilot-api` is installed and signed in:
    `deep_think.py m365 diagnose` reads metadata and makes no model call.
 3. Choose the default with the user: M365 `ultra` if they use M365; native
@@ -72,7 +72,7 @@ namespace without replacing native records or the proof graph.
 | Profile | Role allocation |
 | --- | --- |
 | `max` | Advertised Astra 6.3, then 6.2, then 6, at `max` for every role, one request at a time. |
-| `ultra` (M365 default) | Parallel **waves** of lanes: GPT-6.3 Astra at `max`, plus a second family at `max`: Fable on Chat where offered, else Opus 5.5 on the agent runtime. By default Fable takes landscape/counterexample and Astra the rest; a lane may name Fable or `opus-5.5` with `--model`. |
+| `ultra` (M365 default) | Parallel **waves** of lanes: GPT-6.3 Astra at `max`, plus a second family at `max`: Fable on Chat where offered, else the newest Opus on the agent runtime (`opus-5.5` in December 2026; `opus-5.6` once listed). By default Fable takes landscape/counterexample and Astra the rest; a lane may name Fable or an Opus with `--model`. |
 
 The names are profiles, not provider efforts: M365 has no `ultra` effort,
 and every lane asks for `max`. `max-strict` and `ensemble-ultra` remain
@@ -129,7 +129,7 @@ Opus on this host; without it, use native `max` and say so.
 ## Execute one native turn
 
 Native has two profiles. `max`, the default, runs the newest Astra for every
-role, one worker at a time. `ultra` adds Claude Opus 5.5 as a second family:
+role, one worker at a time. `ultra` adds Claude Opus, 5.6 then 5.5, as a second family:
 Opus takes landscape and counterexample unless the request names a model,
 Astra takes the rest, and any request may name either with `--model`. Pass
 `--profile ultra` to `select` and `prepare`. Where the host doesn't offer
@@ -158,9 +158,10 @@ it is not a token counter or a claim about the model's capacity.
 Then invoke **one** native worker with the exact selected model/effort/tier:
 
 - In Code or Copilot CLI, use the native `task` tool with the exact
-  discovered model, reasoning effort, and supported context tier. In
-  December 2026 Copilot CLI offered `gpt-6.3-astra` and `claude-opus-5.5` at
-  `max` with a `long_context` tier (1.1M and 1M tokens). Use a fresh worker
+  discovered model, reasoning effort, and supported context tier. On 22
+  December 2026 Copilot CLI offered `gpt-6.3-astra` (1.1M-token long
+  context), `claude-opus-5.6`, and `claude-opus-5.5` at `max`, each with a
+  `long_context` tier. Use a fresh worker
   for an independent audit; do not copy another host's model identifiers.
 - Other hosts must use their own documented native delegation mechanism.
   Model availability is not portable just because the packet is portable.

@@ -1,7 +1,7 @@
 # Native ultra architecture
 
 Native `ultra` runs [the wave protocol](../references/ultra-waves.md) with
-the host's own workers: GPT-6.3 Astra plus Claude Opus 5.5, each at its
+the host's own workers: GPT-6.3 Astra plus Claude Opus 5.6 (else 5.5), each at its
 highest effort with long context. Each wave is one phase whose lanes run in
 parallel: frame -> draft -> screen -> repair -> audit -> synthesis. Every
 lane is still its own frozen request with its own agent ID and receipt.
@@ -25,7 +25,7 @@ config:
 flowchart TB
     coordinator["COORDINATOR + PROOF GRAPH<br/>One action; complete sources; call ceiling"]:::control
     open["wave-open<br/>One phase of one action; no model call"]:::control
-    lanes["PREPARE ONE PACKET PER LANE<br/>Astra 6.3 strategies / Opus 5.5 alternative<br/>Review lanes: frozen candidate, fresh context"]:::fable
+    lanes["PREPARE ONE PACKET PER LANE<br/>Astra 6.3 strategies / Opus 5.6 alternative<br/>Review lanes: frozen candidate, fresh context"]:::fable
     freeze{"freeze-wave<br/>under --max-calls?<br/>reviews span both families?"}:::guard
     refuse["NOTHING STARTS<br/>Add a lane from the other family,<br/>or ask for a higher ceiling"]:::guard
     start["START EVERY LANE AT ONCE<br/>One host worker per lane, exact model/effort/tier<br/>Attach each returned agent ID"]:::astra

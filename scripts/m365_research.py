@@ -45,8 +45,9 @@ ROLES = ("landscape", "construction", "counterexample", "audit", "repair", "synt
 REVIEW_ROLES = {"counterexample", "audit"}
 FABLE = re.compile(r"^(?:claude-)?fable(?:-[0-9][0-9.-]*)?$")
 # Opus joins `ultra` only by name, and only where the agent runtime offers max:
-# Chat sends it no effort.
-OPUS = re.compile(r"^opus-5\.5(?:-fast)?$")
+# Chat sends it no effort. Newest first, for whoever picks one to name.
+OPUS_IDS = ("opus-5.6", "opus-5.5")
+OPUS = re.compile(r"^opus-5\.[56](?:-fast)?$")
 # What m365-copilot-api and its in-process proxy read that changes how a Chat turn
 # is served: the scenario and licence, and so the model that answers (GPT-6.3 Astra
 # doesn't reason on the included scenario); the transport, and StreamHub's Work IQ

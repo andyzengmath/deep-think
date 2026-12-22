@@ -27,8 +27,8 @@
   <rect x="50" y="232" width="244" height="22" rx="6" fill="#241c13"/>
   <text class="lane" x="62" y="170" fill="#93c5fd">Astra 6.3 · strategy A</text>
   <text class="lane" x="62" y="196" fill="#93c5fd">Astra 6.3 · strategy B</text>
-  <text class="lane" x="62" y="222" fill="#c4b5fd">Opus 5.5 · alternative</text>
-  <text class="lane" x="62" y="248" fill="#fcd34d">Counterexample · Opus 5.5</text>
+  <text class="lane" x="62" y="222" fill="#c4b5fd">Opus 5.6 · alternative</text>
+  <text class="lane" x="62" y="248" fill="#fcd34d">Counterexample · Opus 5.6</text>
 
   <text class="label" x="362" y="143" fill="#94a3b8">02 / FREEZE THE WAVE</text>
   <text class="step" x="362" y="181">Check, then fix</text>

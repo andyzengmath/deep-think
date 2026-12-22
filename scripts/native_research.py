@@ -23,7 +23,7 @@ ASTRA = {
     "gpt-6-astra": 0,
 }
 # The second model family `ultra` adds; exact IDs, ranked by version.
-OPUS = {"claude-opus-5.5": 1, "opus-5.5": 1}
+OPUS = {"claude-opus-5.6": 2, "opus-5.6": 2, "claude-opus-5.5": 1, "opus-5.5": 1}
 EFFORTS = ("ultra", "max")
 PROFILES = ("max", "ultra")
 ROLES = ("landscape", "construction", "audit", "counterexample", "repair", "synthesis")
@@ -303,7 +303,7 @@ def select_model(catalog, model_id=None, *, profile="max", role="construction"):
     if not candidates:
         if family == "opus":
             raise NativeResearchError(
-                "This host does not advertise an available Claude Opus 5.5 with ultra or max. "
+                "This host does not advertise an available Claude Opus 5.6 or 5.5 with ultra or max. "
                 "Name an Astra model with --model for this role, or use --profile max; "
                 "do not substitute another family or a lower effort."
             )
